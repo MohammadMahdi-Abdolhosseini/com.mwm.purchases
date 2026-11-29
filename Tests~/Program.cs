@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Mwm.Purchases;
+
+var provider = new Provider();
+var ledger = new Ledger();
+var product = new StoreProduct("coins", ProductKind.Consumable);
+var durable = new StoreProduct("premium", ProductKind.Permanent);
+var service = new PurchaseService(provider, ledger, new[] { product, durable });
+
+Equal(PurchaseOutcome.Retryable, await service.PurchaseAsync("coins"));
+Equal(0, provider.Consumes);
+ledger.AllowSave = true;
+Equal(PurchaseOutcome.Retryable, await service.PurchaseAsync("coins"));
+Equal(1, ledger.Rewards);
+Equal(1, provider.Consumes);
+
+service = new PurchaseService(provider, ledger, new[] { product, durable });
+provider.AllowConsume = true;
+var restored = await service.RestoreAsync();
+Equal(PurchaseOutcome.Fulfilled, restored.Fulfillment[0].Outcome);
+Equal("premium", restored.OwnedProducts[0]);
+Equal(1, ledger.Rewards);
+Equal(2, provider.Consumes);
+
+var duplicate = new StoreTransaction("coins", "second", "second-order", StorePurchaseStatus.Purchased);
+provider.ConsumeGate = new TaskCompletionSource<bool>();
+Task<PurchaseOutcome> first = service.FulfillAsync(duplicate);
+Task<PurchaseOutcome> second = service.FulfillAsync(duplicate);
+provider.ConsumeGate.SetResult(true);
+Equal(PurchaseOutcome.Fulfilled, await first);
+Equal(PurchaseOutcome.Fulfilled, await second);
+Equal(2, ledger.Rewards);
+Equal(3, provider.Consumes);
+Equal(PurchaseOutcome.UnknownProduct, await service.PurchaseAsync("missing"));
+provider.NextStatus = StorePurchaseStatus.Canceled;
+Equal(PurchaseOutcome.Canceled, await service.PurchaseAsync("coins"));
+Equal(2, ledger.Rewards);
+Console.WriteLine("Purchase recovery, concurrency, ownership, and cancellation checks passed.");
+
+static void Equal<T>(T expected, T actual)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new InvalidOperationException($"Expected {expected}, got {actual}");
+}
+
+sealed class Ledger : IPurchaseFulfillment
+{
+    private readonly HashSet<PurchaseIdentity> transactions = new();
+    public bool AllowSave { get; set; }
+    public int Rewards => transactions.Count;
+
+    public Task<GrantResult> GrantOnceAsync(PurchaseIdentity identity, StoreProduct product, CancellationToken cancellationToken)
+    {
+        return Task.FromResult(!AllowSave ? GrantResult.RetryableFailure :
+            transactions.Add(identity) ? GrantResult.Applied : GrantResult.PreviouslyApplied);
+    }
+}
+
+sealed class Provider : IPaymentProvider
+{
+    public string StoreId => "bazaar";
+    public bool SupportsDynamicPricing => true;
+    public Task<bool> ConnectAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    public void Disconnect() { }
+    public Task<IReadOnlyList<StorePrice>> GetPricesAsync(IReadOnlyList<string> skus, ProductKind kind,
+        CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<StorePrice>>(Array.Empty<StorePrice>());
+    public StoreTransaction Consumable { get; } = new("coins", "token", "order", StorePurchaseStatus.Purchased);
+    public StorePurchaseStatus NextStatus { get; set; } = StorePurchaseStatus.Purchased;
+    public int Consumes { get; private set; }
+    public bool AllowConsume { get; set; }
+    public TaskCompletionSource<bool> ConsumeGate { get; set; }
+
+    public Task<StoreTransaction> PurchaseAsync(string sku, ProductKind kind, string payload, string offerToken, CancellationToken cancellationToken)
+        => Task.FromResult(new StoreTransaction(sku, Consumable.Token, Consumable.OrderId, NextStatus));
+
+    public Task<IReadOnlyList<StoreTransaction>> GetPurchasesAsync(CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<StoreTransaction>>(new[] { Consumable, new StoreTransaction("premium", "other", "", StorePurchaseStatus.Purchased) });
+
+    public Task<bool> ConsumeAsync(string token, CancellationToken cancellationToken)
+    {
+        Consumes++;
+        return ConsumeGate?.Task ?? Task.FromResult(AllowConsume);
+    }
+}

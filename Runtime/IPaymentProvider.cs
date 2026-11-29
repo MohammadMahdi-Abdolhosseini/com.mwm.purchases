@@ -1,0 +1,68 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Mwm.Purchases
+{
+    public enum ProductKind { Consumable, Permanent, Subscription }
+    public enum StorePurchaseStatus { Failed, Purchased, Canceled, Pending }
+
+    public sealed class StorePrice
+    {
+        public StorePrice(string sku, string displayPrice)
+        {
+            Sku = sku;
+            DisplayPrice = displayPrice;
+        }
+
+        public string Sku { get; }
+        public string DisplayPrice { get; }
+    }
+
+    public sealed class StoreProduct
+    {
+        public StoreProduct(string id, ProductKind kind, string sku = null)
+        {
+            Id = id;
+            Sku = sku ?? id;
+            Kind = kind;
+        }
+
+        public string Id { get; }
+        public string Sku { get; }
+        public ProductKind Kind { get; }
+    }
+
+    public sealed class StoreTransaction
+    {
+        public StoreTransaction(string sku, string token, string orderId, StorePurchaseStatus status,
+            string receipt = null)
+        {
+            Sku = sku;
+            Token = token;
+            OrderId = orderId;
+            Status = status;
+            Receipt = receipt;
+        }
+
+        public string Sku { get; }
+        public string Token { get; }
+        public string OrderId { get; }
+        public StorePurchaseStatus Status { get; }
+        public string Receipt { get; }
+    }
+
+    public interface IPaymentProvider
+    {
+        string StoreId { get; }
+        bool SupportsDynamicPricing { get; }
+        Task<bool> ConnectAsync(CancellationToken cancellationToken);
+        void Disconnect();
+        Task<IReadOnlyList<StorePrice>> GetPricesAsync(IReadOnlyList<string> skus, ProductKind kind,
+            CancellationToken cancellationToken);
+        Task<StoreTransaction> PurchaseAsync(string sku, ProductKind kind, string payload, string offerToken,
+            CancellationToken cancellationToken);
+        Task<IReadOnlyList<StoreTransaction>> GetPurchasesAsync(CancellationToken cancellationToken);
+        Task<bool> ConsumeAsync(string token, CancellationToken cancellationToken);
+    }
+}

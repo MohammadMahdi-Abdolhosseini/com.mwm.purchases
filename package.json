@@ -1,0 +1,7 @@
+{
+  "name": "com.mwm.purchases",
+  "version": "0.1.0",
+  "displayName": "MWM Purchases",
+  "description": "Store-independent purchase, restoration, and repeat-safe consumable fulfillment.",
+  "unity": "6000.0"
+}
