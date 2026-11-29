@@ -6,7 +6,7 @@ Connect the selected `IPaymentProvider`, supply a catalog of game product IDs ma
 
 The game must atomically persist the reward and its purchase identity in `GrantOnceAsync`. A restoration or retry may deliver the same purchase after a process restart. Return `PreviouslyApplied` when the reward is already committed so the service can finish consumption. Treat a failed save as `RetryableFailure`. Keep quantity and reward decisions in the game. Permanent and subscription products are surfaced as ownership and are never consumed.
 
-## Porrang compatibility
+## Existing save data
 
 - Keep the `economy` save and its `fulfilledPurchases` history. The existing Bazaar history uses the raw purchase token and Myket uses `myket:` plus the token. Resolve those identities in the game's fulfillment adapter before issuing a new reward.
 - Keep the `owned_products` and `owned_products_myket` PlayerPrefs keys if the game uses cached ownership. Keep editor preview ownership separate. Treat fresh provider results as authoritative for the selected store.
