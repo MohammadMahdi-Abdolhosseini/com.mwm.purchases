@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add a Unity SKU catalog, its Store Setup editor, and an importable storefront debug shop.
+
 ## [0.1.1] - 2026-11-29
 
 - Add the package adoption skill and update the integration guidance.

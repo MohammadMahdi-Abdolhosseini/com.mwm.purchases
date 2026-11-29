@@ -1,0 +1,4 @@
+{
+  "name": "Mwm.Purchases.Unity",
+  "references": ["Mwm.Purchases"]
+}

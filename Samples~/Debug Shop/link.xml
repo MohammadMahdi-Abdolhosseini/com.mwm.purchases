@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="Mwm.Purchases.Bazaar" ignoreIfMissing="1">
+    <type fullname="Mwm.Purchases.Bazaar.BazaarPaymentProvider" preserve="all" />
+  </assembly>
+  <assembly fullname="Mwm.Purchases.Myket" ignoreIfMissing="1">
+    <type fullname="Mwm.Purchases.Myket.MyketPaymentProvider" preserve="all" />
+  </assembly>
+</linker>

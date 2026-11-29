@@ -1,0 +1,5 @@
+{
+  "name": "Mwm.Purchases.Editor",
+  "references": ["Mwm.Purchases", "Mwm.Purchases.Unity"],
+  "includePlatforms": ["Editor"]
+}

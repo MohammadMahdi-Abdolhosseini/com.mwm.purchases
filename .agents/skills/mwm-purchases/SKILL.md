@@ -22,3 +22,5 @@ Run the purchase harness and test a restart after the grant commits and before c
 Grant consumables using a durable token ledger. Restore nonconsumable entitlements after sign-in or reinstall.
 
 For complete setup and dependency details, read README.md and package.json from the installed package or its matching Git tag. Check the project manifest and lockfile for the revision actually in use.
+
+Use Store Setup to create the store catalog and add SKUs. Import the Store Debug Shop sample for Android price, checkout cancellation and inventory checks with an authorized test product.

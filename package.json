@@ -3,5 +3,12 @@
   "version": "0.1.1",
   "displayName": "MWM Purchases",
   "description": "Store-independent purchase, restoration, and repeat-safe consumable fulfillment.",
-  "unity": "6000.0"
+  "unity": "6000.0",
+  "samples": [
+    {
+      "displayName": "Store Debug Shop",
+      "description": "Device checkout and inventory diagnostics.",
+      "path": "Samples~/Debug Shop"
+    }
+  ]
 }
