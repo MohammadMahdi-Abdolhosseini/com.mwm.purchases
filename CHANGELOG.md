@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.1] - 2026-11-29
+
+- Add the package adoption skill and update the integration guidance.
+
 ## 0.1.0
 
 - Add the provider contract and purchase and restore orchestration.
