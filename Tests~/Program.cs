@@ -38,6 +38,14 @@ Equal(PurchaseOutcome.UnknownProduct, await service.PurchaseAsync("missing"));
 provider.NextStatus = StorePurchaseStatus.Canceled;
 Equal(PurchaseOutcome.Canceled, await service.PurchaseAsync("coins"));
 Equal(2, ledger.Rewards);
+
+var verified = new PurchaseService(provider, ledger, new[] { durable }, (transaction, _) =>
+    Task.FromResult(transaction.Receipt == "original" && transaction.ReceiptSignature == "signature"));
+Equal(PurchaseOutcome.Owned, await verified.FulfillAsync(
+    new StoreTransaction("premium", "permanent", "order", StorePurchaseStatus.Purchased, "original", "signature")));
+Equal(PurchaseOutcome.Failed, await verified.FulfillAsync(
+    new StoreTransaction("premium", "permanent", "order", StorePurchaseStatus.Purchased, "original")));
+
 Console.WriteLine("Purchase recovery, concurrency, ownership, and cancellation checks passed.");
 
 static void Equal<T>(T expected, T actual)

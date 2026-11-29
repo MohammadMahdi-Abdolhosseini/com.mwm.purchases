@@ -37,12 +37,19 @@ namespace Mwm.Purchases
     {
         public StoreTransaction(string sku, string token, string orderId, StorePurchaseStatus status,
             string receipt = null)
+            : this(sku, token, orderId, status, receipt, null)
+        {
+        }
+
+        public StoreTransaction(string sku, string token, string orderId, StorePurchaseStatus status,
+            string receipt, string receiptSignature)
         {
             Sku = sku;
             Token = token;
             OrderId = orderId;
             Status = status;
             Receipt = receipt;
+            ReceiptSignature = receiptSignature;
         }
 
         public string Sku { get; }
@@ -50,6 +57,7 @@ namespace Mwm.Purchases
         public string OrderId { get; }
         public StorePurchaseStatus Status { get; }
         public string Receipt { get; }
+        public string ReceiptSignature { get; }
     }
 
     public interface IPaymentProvider
