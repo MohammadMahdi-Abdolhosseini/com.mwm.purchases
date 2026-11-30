@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.4] - 2026-11-30
+
+- Give Store Setup its own window and let Products import and open the Store Debug Shop sample.
+
 ## [0.1.3]
 
 - Add the MIT license for MWM-owned code and documentation.

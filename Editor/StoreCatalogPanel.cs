@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.PackageManager.UI;
 using UnityEngine;
 
 namespace Mwm.Purchases
@@ -9,6 +10,30 @@ namespace Mwm.Purchases
     public static class StoreCatalogPanel
     {
         private const string AssetPath = "Assets/Resources/MwmStoreCatalog.asset";
+
+        private sealed class StoreSetupWindow : EditorWindow
+        {
+            [SerializeField] private int section;
+            private Vector2 scroll;
+
+            private void OnGUI()
+            {
+                section = GUILayout.Toolbar(section, new[] { "Setup", "Products" });
+                using var view = new EditorGUILayout.ScrollViewScope(scroll);
+                scroll = view.scrollPosition;
+                if (section == 0)
+                {
+                    var packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
+                    foreach (string store in new[] { "bazaar", "myket" })
+                        EditorGUILayout.LabelField(store, Array.Exists(packages,
+                            item => item.name == "com.mwm.purchases." + store) ? "Installed" : "Adapter required");
+                }
+                Draw(section == 1);
+            }
+        }
+
+        [MenuItem("Tools/MWM/Store Setup")]
+        private static void OpenStoreSetup() => EditorWindow.GetWindow<StoreSetupWindow>("Store Setup");
 
         public static void Draw(bool products)
         {
@@ -62,8 +87,30 @@ namespace Mwm.Purchases
                         .FirstOrDefault(path => path.EndsWith("/Store Debug Shop.unity", StringComparison.Ordinal))
                     : null;
                 if (scene == null)
-                    UnityEditor.PackageManager.UI.Window.Open("com.mwm.purchases");
-                else if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                {
+                    var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(StoreCatalogPanel).Assembly);
+                    if (package == null)
+                        return;
+                    var sample = Sample.FindByPackage(package.name, package.version)
+                        .FirstOrDefault(item => item.displayName == "Store Debug Shop");
+                    if (string.IsNullOrEmpty(sample.displayName))
+                    {
+                        EditorUtility.DisplayDialog("Store Debug Shop", "The sample is missing from this package.", "OK");
+                        return;
+                    }
+                    if (!EditorUtility.DisplayDialog("Store Debug Shop", "Import the Store Debug Shop sample?",
+                            "Import", "Cancel") || !sample.Import())
+                        return;
+                    scene = sample.importPath.Replace('\\', '/') + "/Store Debug Shop.unity";
+                    if (System.IO.Path.IsPathRooted(scene))
+                        scene = System.IO.Path.GetRelativePath(System.IO.Directory.GetCurrentDirectory(), scene).Replace('\\', '/');
+                    if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scene) == null)
+                    {
+                        EditorUtility.DisplayDialog("Store Debug Shop", "The sample was imported, but its scene could not be found.", "OK");
+                        return;
+                    }
+                }
+                if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                     EditorSceneManager.OpenScene(scene);
             }
         }
