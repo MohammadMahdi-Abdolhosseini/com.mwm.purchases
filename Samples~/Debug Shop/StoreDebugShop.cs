@@ -59,7 +59,7 @@ public sealed class StoreDebugShop : MonoBehaviour
         scaler.referenceResolution = new Vector2(720, 720);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
-        if (!FindFirstObjectByType<EventSystem>())
+        if (!FindAnyObjectByType<EventSystem>())
         {
             var events = new GameObject("EventSystem", typeof(EventSystem));
             events.transform.SetParent(transform, false);

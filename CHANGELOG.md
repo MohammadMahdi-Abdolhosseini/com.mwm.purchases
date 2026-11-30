@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.6] - 2026-11-30
 
 - Add a camera and a responsive, safe-area Canvas to the Store Debug Shop sample.
 
