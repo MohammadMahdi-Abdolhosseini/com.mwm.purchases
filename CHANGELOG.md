@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## [0.1.5] - 2026-11-30
 
 - Use the shared Store Setup window provided by MWM Android Store Builds.
+Use with MWM Android Store Builds 0.1.5 to open the combined Store Setup window.
 
 ## [0.1.4] - 2026-11-30
 
