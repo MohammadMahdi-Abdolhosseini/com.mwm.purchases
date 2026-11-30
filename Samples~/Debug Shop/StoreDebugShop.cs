@@ -5,6 +5,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem.UI;
+#endif
 
 public sealed class StoreDebugShop : MonoBehaviour
 {
@@ -16,43 +21,183 @@ public sealed class StoreDebugShop : MonoBehaviour
     private string status = "Connect to load store prices.";
     private bool connected;
     private bool busy;
-    private Vector2 scroll;
+    private static readonly Color PanelColor = new(0.11f, 0.14f, 0.19f);
+    private static readonly Color ButtonColor = new(0.18f, 0.34f, 0.50f);
+    [SerializeField] private Canvas canvas;
+    private RectTransform safeArea;
+    private RectTransform productList;
+    private Text statusLabel;
+    private Button connectButton;
+    private Button restoreButton;
+    private readonly List<(Button Button, bool HasPrice)> productButtons = new();
+    private Font font;
 
     private void Awake()
     {
 #if STORE_MYKET
         store = "myket";
 #endif
+        CreateCanvas();
+        Update();
+        RefreshControls();
     }
 
-    private void OnGUI()
+    private void CreateCanvas()
     {
-        using var area = new GUILayout.AreaScope(new Rect(20, 20, Screen.width - 40, Screen.height - 40));
-        EditorLabels();
-        using var list = new GUILayout.ScrollViewScope(scroll);
-        scroll = list.scrollPosition;
-        bool wasEnabled = GUI.enabled;
-        GUI.enabled = !busy;
-        if (GUILayout.Button("Connect and load prices", GUILayout.Height(45)))
-            Run(Connect);
-        GUI.enabled = !busy && connected;
-        if (GUILayout.Button("Restore inventory", GUILayout.Height(45)))
-            Run(Restore);
-        foreach (StoreProduct product in products)
+        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (!canvas)
+        {
+            var root = new GameObject("Store Debug Canvas", typeof(RectTransform), typeof(Canvas));
+            root.layer = LayerMask.NameToLayer("UI");
+            root.transform.SetParent(transform, false);
+            canvas = root.GetComponent<Canvas>();
+        }
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.gameObject.AddComponent<GraphicRaycaster>();
+        var scaler = canvas.gameObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(720, 720);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+
+        if (!FindFirstObjectByType<EventSystem>())
+        {
+            var events = new GameObject("EventSystem", typeof(EventSystem));
+            events.transform.SetParent(transform, false);
+#if ENABLE_INPUT_SYSTEM
+            events.AddComponent<InputSystemUIInputModule>();
+#else
+            events.AddComponent<StandaloneInputModule>();
+#endif
+        }
+
+        safeArea = CreateRect("Safe Area", canvas.transform);
+        var panel = CreateRect("Shop Panel", safeArea);
+        panel.anchorMin = Vector2.zero;
+        panel.anchorMax = Vector2.one;
+        panel.offsetMin = new Vector2(24, 24);
+        panel.offsetMax = new Vector2(-24, -24);
+        panel.gameObject.AddComponent<Image>().color = PanelColor;
+
+        var scroll = panel.gameObject.AddComponent<ScrollRect>();
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        var viewport = CreateRect("Viewport", panel);
+        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMax = Vector2.one;
+        viewport.offsetMin = new Vector2(16, 16);
+        viewport.offsetMax = new Vector2(-16, -16);
+        viewport.gameObject.AddComponent<RectMask2D>();
+
+        var content = CreateRect("Content", viewport);
+        content.anchorMin = new Vector2(0, 1);
+        content.anchorMax = Vector2.one;
+        content.pivot = new Vector2(0.5f, 1);
+        content.sizeDelta = Vector2.zero;
+        var layout = AddVerticalLayout(content);
+        layout.spacing = 12;
+        content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        scroll.viewport = viewport;
+        scroll.content = content;
+
+        CreateLabel(content, $"Store Debug Shop / {store}", 32).fontStyle = FontStyle.Bold;
+        statusLabel = CreateLabel(content, status, 24);
+        connectButton = CreateButton(content, "Connect and load prices", () => Run(Connect));
+        restoreButton = CreateButton(content, "Restore inventory", () => Run(Restore));
+        productList = CreateRect("Products", content);
+        AddVerticalLayout(productList).spacing = 8;
+    }
+
+    private void Update()
+    {
+        if (!safeArea || Screen.width == 0 || Screen.height == 0)
+            return;
+        Rect area = Screen.safeArea;
+        var min = new Vector2(area.xMin / Screen.width, area.yMin / Screen.height);
+        var max = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
+        if (safeArea.anchorMin != min || safeArea.anchorMax != max)
+        {
+            safeArea.anchorMin = min;
+            safeArea.anchorMax = max;
+            safeArea.offsetMin = Vector2.zero;
+            safeArea.offsetMax = Vector2.zero;
+        }
+    }
+
+    private static RectTransform CreateRect(string name, Transform parent)
+    {
+        var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.gameObject.layer = parent.gameObject.layer;
+        return rect;
+    }
+
+    private static VerticalLayoutGroup AddVerticalLayout(RectTransform rect)
+    {
+        var layout = rect.gameObject.AddComponent<VerticalLayoutGroup>();
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = false;
+        return layout;
+    }
+
+    private Text CreateLabel(Transform parent, string value, int size)
+    {
+        var label = CreateRect("Label", parent).gameObject.AddComponent<Text>();
+        label.font = font;
+        label.text = value;
+        label.fontSize = size;
+        label.color = Color.white;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private Button CreateButton(Transform parent, string label, UnityEngine.Events.UnityAction callback)
+    {
+        var rect = CreateRect(label, parent);
+        rect.gameObject.AddComponent<LayoutElement>().minHeight = 64;
+        var image = rect.gameObject.AddComponent<Image>();
+        image.color = ButtonColor;
+        var button = rect.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        button.onClick.AddListener(callback);
+
+        var text = CreateLabel(rect, label, 24);
+        text.resizeTextForBestFit = true;
+        text.resizeTextMinSize = 14;
+        text.resizeTextMaxSize = 24;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.rectTransform.anchorMin = Vector2.zero;
+        text.rectTransform.anchorMax = Vector2.one;
+        text.rectTransform.offsetMin = new Vector2(12, 4);
+        text.rectTransform.offsetMax = new Vector2(-12, -4);
+        return button;
+    }
+
+    private void RefreshControls()
+    {
+        statusLabel.text = busy ? "Working..." : status;
+        connectButton.interactable = !busy;
+        restoreButton.interactable = !busy && connected;
+        foreach (var item in productButtons)
+            item.Button.interactable = !busy && connected && item.HasPrice;
+    }
+
+    private void RebuildProducts()
+    {
+        foreach (var item in productButtons)
+        {
+            item.Button.gameObject.SetActive(false);
+            Destroy(item.Button.gameObject);
+        }
+        productButtons.Clear();
+        foreach (var product in products)
         {
             bool hasPrice = prices.TryGetValue(product.Sku, out string price);
-            GUI.enabled = !busy && connected && hasPrice;
-            if (GUILayout.Button($"{product.Id} · {price ?? "Price unavailable"}", GUILayout.Height(45)) &&
-                hasPrice)
-                Run(() => Checkout(product));
+            var button = CreateButton(productList, $"{product.Id} / {price ?? "Price unavailable"}",
+                () => Run(() => Checkout(product)));
+            productButtons.Add((button, hasPrice));
         }
-        GUI.enabled = wasEnabled;
-    }
-
-    private void EditorLabels()
-    {
-        GUILayout.Label($"Store test shop · {store}");
-        GUILayout.Label(status);
     }
 
     private async void Run(Func<Task> operation)
@@ -60,16 +205,24 @@ public sealed class StoreDebugShop : MonoBehaviour
         if (busy)
             return;
         busy = true;
+        RefreshControls();
         try { await operation(); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error) { status = error.GetBaseException().Message; }
-        finally { busy = false; }
+        finally
+        {
+            busy = false;
+            if (this)
+                RefreshControls();
+        }
     }
 
     private async Task Connect()
     {
         connected = false;
         prices.Clear();
+        products = Array.Empty<StoreProduct>();
+        RebuildProducts();
         var catalog = StoreCatalog.Load();
         if (!catalog)
             throw new InvalidOperationException("Create the Store Catalog in Store Setup.");
@@ -95,6 +248,7 @@ public sealed class StoreDebugShop : MonoBehaviour
             foreach (var price in result)
                 prices[price.Sku] = price.DisplayPrice;
         }
+        RebuildProducts();
         status = $"Connected. Loaded {prices.Count} prices.";
     }
 

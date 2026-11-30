@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add a camera and a responsive, safe-area Canvas to the Store Debug Shop sample.
+
 ## [0.1.5] - 2026-11-30
 
 - Use the shared Store Setup window provided by MWM Android Store Builds.
