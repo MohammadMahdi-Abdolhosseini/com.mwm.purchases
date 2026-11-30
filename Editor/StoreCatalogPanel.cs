@@ -11,30 +11,6 @@ namespace Mwm.Purchases
     {
         private const string AssetPath = "Assets/Resources/MwmStoreCatalog.asset";
 
-        private sealed class StoreSetupWindow : EditorWindow
-        {
-            [SerializeField] private int section;
-            private Vector2 scroll;
-
-            private void OnGUI()
-            {
-                section = GUILayout.Toolbar(section, new[] { "Setup", "Products" });
-                using var view = new EditorGUILayout.ScrollViewScope(scroll);
-                scroll = view.scrollPosition;
-                if (section == 0)
-                {
-                    var packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
-                    foreach (string store in new[] { "bazaar", "myket" })
-                        EditorGUILayout.LabelField(store, Array.Exists(packages,
-                            item => item.name == "com.mwm.purchases." + store) ? "Installed" : "Adapter required");
-                }
-                Draw(section == 1);
-            }
-        }
-
-        [MenuItem("Tools/MWM/Store Setup")]
-        private static void OpenStoreSetup() => EditorWindow.GetWindow<StoreSetupWindow>("Store Setup");
-
         public static void Draw(bool products)
         {
             var catalog = AssetDatabase.LoadAssetAtPath<StoreCatalog>(AssetPath);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use the shared Store Setup window provided by MWM Android Store Builds.
+
 ## [0.1.4] - 2026-11-30
 
 - Give Store Setup its own window and let Products import and open the Store Debug Shop sample.

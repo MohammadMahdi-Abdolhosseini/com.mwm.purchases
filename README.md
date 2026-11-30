@@ -17,6 +17,6 @@ Run `dotnet run --project Tests~/Purchases.Tests.csproj` with the .NET 10 SDK fr
 
 ## Store Setup and debug shop
 
-Install the store adapters you use. Open **Tools > MWM > Store Setup**, create the catalog, and enter each store's billing public key. In **Products**, use **Add SKU** to map a game product ID to one or both stores. Keep the game catalog in `Assets/Resources/MwmStoreCatalog.asset`. Game code can load it with `StoreCatalog.Load()` in the `Mwm.Purchases.Unity` assembly.
+Install MWM Android Store Builds for the combined setup window and install the store adapters you use. Open **Tools > MWM > Store Setup**, create the catalog, and enter each store's billing public key. In **Products**, use **Add SKU** to map a game product ID to one or both stores. Keep the game catalog in `Assets/Resources/MwmStoreCatalog.asset`. Game code can load it with `StoreCatalog.Load()` in the `Mwm.Purchases.Unity` assembly.
 
 In **Products**, click **Open Store Debug Shop** and confirm the import if prompted. Include the scene in a dedicated Android test build. The preset selects the adapter, and the shop can connect, display prices, open checkout, and query store inventory. The shop can open a live checkout for configured products. Use a permitted test account and product. The sample queries the provider directly and contains no game entitlement or consumable fulfillment code.
