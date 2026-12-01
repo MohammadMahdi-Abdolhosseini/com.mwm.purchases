@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a TextMeshPro build version label and show update check results in the Store Debug Shop.
+- Open the current package version's debug shop sample from Store Setup.
+
 ## [0.1.7] - 2026-12-01
 
 - Add a rial and toman price parser and formatter that handles Persian and Arabic-Indic store digits.

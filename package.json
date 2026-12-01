@@ -4,6 +4,9 @@
   "displayName": "MWM Purchases",
   "description": "Store-independent purchase, restoration, and repeat-safe consumable fulfillment.",
   "unity": "6000.0",
+  "dependencies": {
+    "com.unity.ugui": "2.0.0"
+  },
   "samples": [
     {
       "displayName": "Store Debug Shop",

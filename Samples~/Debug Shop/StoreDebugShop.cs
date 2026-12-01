@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -30,6 +31,9 @@ public sealed class StoreDebugShop : MonoBehaviour
     private RectTransform productList;
     private Text statusLabel;
     private Button updateButton;
+    private Text updateButtonLabel;
+    private Text updateStatusLabel;
+    private bool updateAvailable;
     private Button connectButton;
     private readonly List<(Button Button, bool CanPurchase)> productButtons = new();
     private Font font;
@@ -108,10 +112,28 @@ public sealed class StoreDebugShop : MonoBehaviour
         scroll.content = content;
 
         CreateLabel(content, $"Store Debug Shop / {store}", 32).fontStyle = FontStyle.Bold;
+        if (TMP_Settings.instance && TMP_Settings.defaultFontAsset)
+        {
+            var version = CreateRect("Build Version", content).gameObject.AddComponent<TextMeshProUGUI>();
+            version.font = TMP_Settings.defaultFontAsset;
+            version.fontSize = 22;
+            version.raycastTarget = false;
+            version.gameObject.AddComponent<BuildVersionUI>();
+        }
+        else
+        {
+            CreateLabel(content, "v" + Application.version, 22);
+        }
         statusLabel = CreateLabel(content, status, 24);
-        updateButton = CreateButton(content, "Update available · Open store", OpenListing);
-        updateButton.image.color = new Color(0.52f, 0.30f, 0.10f);
-        updateButton.gameObject.SetActive(false);
+        updateStatusLabel = CreateLabel(content, "", 20);
+        updateButton = CreateButton(content, "Check for updates", () =>
+        {
+            if (updateAvailable)
+                OpenListing();
+            else
+                _ = CheckForUpdate();
+        });
+        updateButtonLabel = updateButton.GetComponentInChildren<Text>();
         connectButton = CreateButton(content, "Refresh prices and ownership", () => Run(RefreshStore));
         productList = CreateRect("Products", content);
         AddVerticalLayout(productList).spacing = 8;
@@ -321,9 +343,15 @@ public sealed class StoreDebugShop : MonoBehaviour
         // Store Listings is optional for projects that import the sample.
         var serviceType = Type.GetType("Mwm.StoreListings.StoreUpdateService, Mwm.StoreListings");
         if (serviceType == null)
+        {
+            updateStatusLabel.text = "Install MWM Store Listings to check for updates.";
+            updateButton.interactable = false;
             return;
+        }
 
         var token = lifetime.Token;
+        updateButton.interactable = false;
+        updateStatusLabel.text = "Checking for updates…";
         try
         {
             var storefrontType = serviceType.Assembly.GetType("Mwm.StoreListings.Storefront", throwOnError: true);
@@ -331,15 +359,34 @@ public sealed class StoreDebugShop : MonoBehaviour
             var service = Activator.CreateInstance(serviceType, storefront);
             var check = (Task)serviceType.GetMethod("CheckAsync").Invoke(service, new object[] { token });
             await check;
-            if (!token.IsCancellationRequested &&
-                check.GetType().GetProperty("Result").GetValue(check).ToString() == "Available")
-                updateButton.gameObject.SetActive(true);
+            token.ThrowIfCancellationRequested();
+            string result = check.GetType().GetProperty("Result").GetValue(check).ToString();
+            updateAvailable = result == "Available";
+            updateStatusLabel.text = result switch
+            {
+                "Available" => "An update is available on the store.",
+                "UpToDate" => "This build is up to date.",
+                _ => "The store could not determine update availability."
+            };
+            if (updateAvailable)
+            {
+                updateButtonLabel.text = "Open store to update";
+                updateButton.image.color = new Color(0.52f, 0.30f, 0.10f);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
             if (!token.IsCancellationRequested)
+            {
+                updateStatusLabel.text = "Update check failed. Check the Unity Console for details.";
                 Debug.LogWarning($"Store update check failed. {error.GetBaseException().Message}", this);
+            }
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+                updateButton.interactable = true;
         }
     }
 

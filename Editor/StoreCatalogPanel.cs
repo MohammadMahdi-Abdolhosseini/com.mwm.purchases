@@ -57,29 +57,25 @@ namespace Mwm.Purchases
                 SkuPopup.Open(catalog, -1);
             if (GUILayout.Button("Open Store Debug Shop"))
             {
-                string scene = AssetDatabase.IsValidFolder("Assets/Samples")
-                    ? AssetDatabase.FindAssets("t:Scene", new[] { "Assets/Samples" })
-                        .Select(AssetDatabase.GUIDToAssetPath)
-                        .FirstOrDefault(path => path.EndsWith("/Store Debug Shop.unity", StringComparison.Ordinal))
-                    : null;
-                if (scene == null)
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(StoreCatalogPanel).Assembly);
+                if (package == null)
+                    return;
+                var sample = Sample.FindByPackage(package.name, package.version)
+                    .FirstOrDefault(item => item.displayName == "Store Debug Shop");
+                if (string.IsNullOrEmpty(sample.displayName))
                 {
-                    var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(StoreCatalogPanel).Assembly);
-                    if (package == null)
-                        return;
-                    var sample = Sample.FindByPackage(package.name, package.version)
-                        .FirstOrDefault(item => item.displayName == "Store Debug Shop");
-                    if (string.IsNullOrEmpty(sample.displayName))
-                    {
-                        EditorUtility.DisplayDialog("Store Debug Shop", "The sample is missing from this package.", "OK");
-                        return;
-                    }
+                    EditorUtility.DisplayDialog("Store Debug Shop", "The sample is missing from this package.", "OK");
+                    return;
+                }
+
+                string scene = sample.importPath.Replace('\\', '/') + "/Store Debug Shop.unity";
+                if (System.IO.Path.IsPathRooted(scene))
+                    scene = System.IO.Path.GetRelativePath(System.IO.Directory.GetCurrentDirectory(), scene).Replace('\\', '/');
+                if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scene) == null)
+                {
                     if (!EditorUtility.DisplayDialog("Store Debug Shop", "Import the Store Debug Shop sample?",
                             "Import", "Cancel") || !sample.Import())
                         return;
-                    scene = sample.importPath.Replace('\\', '/') + "/Store Debug Shop.unity";
-                    if (System.IO.Path.IsPathRooted(scene))
-                        scene = System.IO.Path.GetRelativePath(System.IO.Directory.GetCurrentDirectory(), scene).Replace('\\', '/');
                     if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scene) == null)
                     {
                         EditorUtility.DisplayDialog("Store Debug Shop", "The sample was imported, but its scene could not be found.", "OK");
