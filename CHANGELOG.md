@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.8] - 2026-12-01
 
 - Add a TextMeshPro build version label and show update check results in the Store Debug Shop.
 - Open the current package version's debug shop sample from Store Setup.
