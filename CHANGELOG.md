@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.7] - 2026-12-01
 
 - Add a rial and toman price parser and formatter that handles Persian and Arabic-Indic store digits.
 - Connect the Store Debug Shop on startup, refresh prices and ownership, and surface store updates when Store Listings is installed.
