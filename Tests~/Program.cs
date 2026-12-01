@@ -46,7 +46,16 @@ Equal(PurchaseOutcome.Owned, await verified.FulfillAsync(
 Equal(PurchaseOutcome.Failed, await verified.FulfillAsync(
     new StoreTransaction("premium", "permanent", "order", StorePurchaseStatus.Purchased, "original")));
 
-Console.WriteLine("Purchase recovery, concurrency, ownership, and cancellation checks passed.");
+Equal(true, RialPrice.TryParse("۱٬۲۳۴ تومان", out long tomanPrice));
+Equal(12340L, tomanPrice);
+Equal(true, RialPrice.TryParse("IRR ١٢٬٣٤٥", out long rialPrice));
+Equal(12345L, rialPrice);
+Equal(false, RialPrice.TryParse("$1.99", out _));
+Equal(false, RialPrice.TryParse("9223372036854775807 toman", out _));
+Equal("12,345 rial", RialPrice.FormatRial(rialPrice, currency: " rial"));
+Equal("1,234 تومان", RialPrice.FormatToman(rialPrice));
+
+Console.WriteLine("Purchase and rial price checks passed.");
 
 static void Equal<T>(T expected, T actual)
 {

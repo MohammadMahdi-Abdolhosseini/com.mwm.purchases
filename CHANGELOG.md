@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a rial and toman price parser and formatter that handles Persian and Arabic-Indic store digits.
+- Connect the Store Debug Shop on startup, refresh prices and ownership, and surface store updates when Store Listings is installed.
+
 ## [0.1.6] - 2026-11-30
 
 - Add a camera and a responsive, safe-area Canvas to the Store Debug Shop sample.

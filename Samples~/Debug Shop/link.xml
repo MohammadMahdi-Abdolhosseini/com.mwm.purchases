@@ -5,4 +5,17 @@
   <assembly fullname="Mwm.Purchases.Myket" ignoreIfMissing="1">
     <type fullname="Mwm.Purchases.Myket.MyketPaymentProvider" preserve="all" />
   </assembly>
+  <assembly fullname="Mwm.StoreListings" ignoreIfMissing="1">
+    <type fullname="Mwm.StoreListings.StoreUpdateService" preserve="all" />
+    <type fullname="Mwm.StoreListings.Storefront" preserve="all" />
+    <type fullname="Mwm.StoreListings.StoreUpdateStatus" preserve="all" />
+    <type fullname="Mwm.StoreListings.StoreNavigation">
+      <method signature="System.Void OpenListing()" />
+    </type>
+  </assembly>
+  <assembly fullname="mscorlib">
+    <type fullname="System.Threading.Tasks.Task`1">
+      <property name="Result" accessors="get" />
+    </type>
+  </assembly>
 </linker>

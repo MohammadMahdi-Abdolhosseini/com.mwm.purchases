@@ -15,11 +15,13 @@ public sealed class StoreDebugShop : MonoBehaviour
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, string> prices = new();
+    private readonly HashSet<string> ownedSkus = new();
     private IPaymentProvider provider;
     private IReadOnlyList<StoreProduct> products = Array.Empty<StoreProduct>();
     private string store = "bazaar";
-    private string status = "Connect to load store prices.";
+    private string status = "Connecting to the store…";
     private bool connected;
+    private bool ownershipLoaded;
     private bool busy;
     private static readonly Color PanelColor = new(0.11f, 0.14f, 0.19f);
     private static readonly Color ButtonColor = new(0.18f, 0.34f, 0.50f);
@@ -27,9 +29,9 @@ public sealed class StoreDebugShop : MonoBehaviour
     private RectTransform safeArea;
     private RectTransform productList;
     private Text statusLabel;
+    private Button updateButton;
     private Button connectButton;
-    private Button restoreButton;
-    private readonly List<(Button Button, bool HasPrice)> productButtons = new();
+    private readonly List<(Button Button, bool CanPurchase)> productButtons = new();
     private Font font;
 
     private void Awake()
@@ -40,6 +42,12 @@ public sealed class StoreDebugShop : MonoBehaviour
         CreateCanvas();
         Update();
         RefreshControls();
+    }
+
+    private void Start()
+    {
+        Run(RefreshStore);
+        _ = CheckForUpdate();
     }
 
     private void CreateCanvas()
@@ -101,8 +109,10 @@ public sealed class StoreDebugShop : MonoBehaviour
 
         CreateLabel(content, $"Store Debug Shop / {store}", 32).fontStyle = FontStyle.Bold;
         statusLabel = CreateLabel(content, status, 24);
-        connectButton = CreateButton(content, "Connect and load prices", () => Run(Connect));
-        restoreButton = CreateButton(content, "Restore inventory", () => Run(Restore));
+        updateButton = CreateButton(content, "Update available · Open store", OpenListing);
+        updateButton.image.color = new Color(0.52f, 0.30f, 0.10f);
+        updateButton.gameObject.SetActive(false);
+        connectButton = CreateButton(content, "Refresh prices and ownership", () => Run(RefreshStore));
         productList = CreateRect("Products", content);
         AddVerticalLayout(productList).spacing = 8;
     }
@@ -178,9 +188,8 @@ public sealed class StoreDebugShop : MonoBehaviour
     {
         statusLabel.text = busy ? "Working..." : status;
         connectButton.interactable = !busy;
-        restoreButton.interactable = !busy && connected;
         foreach (var item in productButtons)
-            item.Button.interactable = !busy && connected && item.HasPrice;
+            item.Button.interactable = !busy && connected && item.CanPurchase;
     }
 
     private void RebuildProducts()
@@ -194,9 +203,13 @@ public sealed class StoreDebugShop : MonoBehaviour
         foreach (var product in products)
         {
             bool hasPrice = prices.TryGetValue(product.Sku, out string price);
-            var button = CreateButton(productList, $"{product.Id} / {price ?? "Price unavailable"}",
+            bool owned = ownedSkus.Contains(product.Sku);
+            bool consumable = product.Kind == ProductKind.Consumable;
+            string ownership = !ownershipLoaded ? "Ownership unknown" : owned
+                ? (consumable ? "Unconsumed" : "Owned") : (consumable ? "No unconsumed purchase" : "Not owned");
+            var button = CreateButton(productList, $"{product.Id} / {price ?? "Price unavailable"} / {ownership}",
                 () => Run(() => Checkout(product)));
-            productButtons.Add((button, hasPrice));
+            productButtons.Add((button, hasPrice && ownershipLoaded && !owned));
         }
     }
 
@@ -217,12 +230,20 @@ public sealed class StoreDebugShop : MonoBehaviour
         }
     }
 
-    private async Task Connect()
+    private async Task RefreshStore()
     {
+        var token = lifetime.Token;
+        if (provider == null)
+            InitializeProvider();
         connected = false;
-        prices.Clear();
-        products = Array.Empty<StoreProduct>();
-        RebuildProducts();
+        if (!await provider.ConnectAsync(token))
+            throw new InvalidOperationException("Store connection failed. Use an Android device with the store installed.");
+        connected = true;
+        await RefreshInventoryAndPrices(token);
+    }
+
+    private void InitializeProvider()
+    {
         var catalog = StoreCatalog.Load();
         if (!catalog)
             throw new InvalidOperationException("Create the Store Catalog in Store Setup.");
@@ -233,41 +254,107 @@ public sealed class StoreDebugShop : MonoBehaviour
         Type type = Type.GetType($"Mwm.Purchases.{adapter}.{adapter}PaymentProvider, Mwm.Purchases.{adapter}");
         if (type == null)
             throw new InvalidOperationException($"Install the {adapter} billing adapter.");
-        provider?.Disconnect();
+        products = catalog.Products(store);
         provider = store == "bazaar"
             ? (IPaymentProvider)Activator.CreateInstance(type, key)
             : (IPaymentProvider)type.GetMethod("Create", new[] { typeof(string) }).Invoke(null, new object[] { key });
-        products = catalog.Products(store);
-        if (!await provider.ConnectAsync(lifetime.Token))
-            throw new InvalidOperationException("Store connection failed. Use an Android device with the store installed.");
-        connected = true;
-        foreach (var group in products.GroupBy(product => product.Kind))
-        {
-            var result = await provider.GetPricesAsync(group.Select(product => product.Sku).ToArray(),
-                group.Key, lifetime.Token);
-            foreach (var price in result)
-                prices[price.Sku] = price.DisplayPrice;
-        }
         RebuildProducts();
-        status = $"Connected. Loaded {prices.Count} prices.";
     }
 
-    private async Task Restore()
+    private async Task RefreshInventoryAndPrices(CancellationToken token)
     {
-        var owned = await provider.GetPurchasesAsync(lifetime.Token);
-        status = $"Store returned {owned.Count} inventory entries.";
+        var summary = new List<string>();
+        prices.Clear();
+        try
+        {
+            foreach (var group in products.GroupBy(product => product.Kind))
+            {
+                var result = await provider.GetPricesAsync(group.Select(product => product.Sku).ToArray(),
+                    group.Key, token);
+                foreach (var price in result)
+                {
+                    if (string.IsNullOrWhiteSpace(price.DisplayPrice))
+                        continue;
+                    prices[price.Sku] = RialPrice.TryParse(price.DisplayPrice, out long rials)
+                        ? RialPrice.FormatRial(rials, currency: " IRR")
+                        : price.DisplayPrice;
+                }
+            }
+            summary.Add($"{prices.Count} prices loaded.");
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            summary.Add($"Price lookup failed. {error.GetBaseException().Message}");
+        }
+
+        ownershipLoaded = false;
+        ownedSkus.Clear();
+        try
+        {
+            var inventory = await provider.GetPurchasesAsync(token);
+            foreach (var transaction in inventory)
+                if (transaction.Status == StorePurchaseStatus.Purchased && !string.IsNullOrEmpty(transaction.Sku))
+                    ownedSkus.Add(transaction.Sku);
+            ownershipLoaded = true;
+            summary.Add($"{ownedSkus.Count} owned SKUs.");
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            summary.Add($"Ownership lookup failed. {error.GetBaseException().Message}");
+        }
+
+        token.ThrowIfCancellationRequested();
+        RebuildProducts();
+        status = string.Join(" ", summary);
     }
 
     private async Task Checkout(StoreProduct product)
     {
-        var result = await provider.PurchaseAsync(product.Sku, product.Kind, "", null, lifetime.Token);
-        status = $"Checkout result · {result.Status}";
+        var token = lifetime.Token;
+        var result = await provider.PurchaseAsync(product.Sku, product.Kind, "", null, token);
+        await RefreshInventoryAndPrices(token);
+        status = $"Checkout result · {result.Status}. {status}";
+    }
+
+    private async Task CheckForUpdate()
+    {
+        // Store Listings is optional for projects that import the sample.
+        var serviceType = Type.GetType("Mwm.StoreListings.StoreUpdateService, Mwm.StoreListings");
+        if (serviceType == null)
+            return;
+
+        var token = lifetime.Token;
+        try
+        {
+            var storefrontType = serviceType.Assembly.GetType("Mwm.StoreListings.Storefront", throwOnError: true);
+            var storefront = Enum.Parse(storefrontType, store, ignoreCase: true);
+            var service = Activator.CreateInstance(serviceType, storefront);
+            var check = (Task)serviceType.GetMethod("CheckAsync").Invoke(service, new object[] { token });
+            await check;
+            if (!token.IsCancellationRequested &&
+                check.GetType().GetProperty("Result").GetValue(check).ToString() == "Available")
+                updateButton.gameObject.SetActive(true);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested)
+                Debug.LogWarning($"Store update check failed. {error.GetBaseException().Message}", this);
+        }
+    }
+
+    private void OpenListing()
+    {
+        var navigation = Type.GetType("Mwm.StoreListings.StoreNavigation, Mwm.StoreListings");
+        navigation?.GetMethod("OpenListing", Type.EmptyTypes)?.Invoke(null, null);
     }
 
     private void OnDestroy()
     {
         lifetime.Cancel();
         provider?.Disconnect();
+        if (provider is MonoBehaviour receiver && receiver)
+            Destroy(receiver.gameObject);
         lifetime.Dispose();
     }
 }
