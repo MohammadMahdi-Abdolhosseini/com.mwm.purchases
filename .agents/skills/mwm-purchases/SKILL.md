@@ -1,26 +1,26 @@
 ---
 name: mwm-purchases
-description: Use when using com.mwm.purchases for Unity in-app product purchase, restore, or consumable fulfillment across storefronts.
+description: Use when adding Unity in-app checkout, restore, shared entitlements, or consumable fulfillment across storefronts.
 ---
 
-# MWM purchases
+# MWM Purchases
 
-## Implementations
+## How to use
 
-Select and connect one `IPaymentProvider`, map game product IDs to store SKUs and inject `IPurchaseFulfillment` into `PurchaseService`. Await purchase or restore and apply returned ownership in the game.
+Install the purchase core and the adapter for each shipped storefront. In **Tools > MWM > Store Setup > Products**, map stable game product IDs to store SKUs and enter comma-separated **Entitlement IDs**. Configure the selected adapter with the billing public key. From one initializer, connect it on the Unity main thread, construct `PurchaseService` with that store's catalog and the game's `IPurchaseFulfillment`, and share it with presenters.
+
+## Implementation
+
+- Await `PurchaseAsync` for the chosen game product ID. For an `Owned` result, add the product ID to the game's ownership set and call `ResolveEntitlements(ownedProductIds)`. For example, assign `tools` to both a standalone pack and a bundle to unlock it through either purchase. The resolved list contains each entitlement once. Consumables grant rewards through fulfillment.
+- Await `RestoreAsync` and use `RestoreResult.Entitlements` and `OwnedProducts` to refresh content gates. Use the same resolver for cached product IDs. If a receipt verifier is supplied, ownership and fulfillment run through it.
+- Reuse `StoreQueries.LoadPricesAsync` and `StoreQueries.LoadPurchasedSkusAsync` for price and inventory views. Prices are keyed by store SKU. Purchased SKUs can include unconsumed products. Use `PurchaseService` for verified ownership and rewards. `RialPrice.TryParse`, `FormatRial`, and `FormatToman` support normalized Iranian price display.
 
 ## Best practices
 
-Atomically record the reward with its store/token identity before consumption. Preserve already-applied tokens and existing ownership when migrating. Keep pricing, UI and entitlement rules game-owned. Use a storefront-specific skill for the SDK adapter.
+Persist the reward and its store/token identity in one operation before consumption. Return `PreviouslyApplied` for a recorded grant so consumption can be retried safely. Preserve existing token records and storefront-scoped ownership keys when migrating. Let one owner coordinate refreshes, keep cached permanent ownership on transient fetch errors, and apply a separate freshness policy for subscriptions. Disconnect at teardown. Keep reward quantities, content visibility, and fallback price policy in the game.
 
-## Verify the integration
+## Verify
 
-Run the purchase harness and test a restart after the grant commits and before consumption completes.
+Run `dotnet run --project Tests~/Purchases.Tests.csproj` with the .NET 10 SDK from the package root. Import the current **Store Debug Shop** for an Android test build. It checks pricing, checkout, inventory, and update status when Store Listings is installed. Use **Build Version UI** on a TextMeshPro label to display the app version. On each store test cancellation, overlapping grants, restore, and a restart between reward persistence and consumption.
 
-## Use cases
-
-Grant consumables using a durable token ledger. Restore nonconsumable entitlements after sign-in or reinstall.
-
-For complete setup and dependency details, read README.md and package.json from the installed package or its matching Git tag. Check the project manifest and lockfile for the revision actually in use.
-
-Use Store Setup to create the store catalog and add SKUs. Import the Store Debug Shop sample for Android price, checkout cancellation and inventory checks with an authorized test product.
+For exact dependencies and supported versions, check the installed package's README and package.json and match them to the project's manifest and lockfile.
