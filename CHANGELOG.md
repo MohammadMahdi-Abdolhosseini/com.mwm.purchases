@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.9] - 2026-12-05
 
 - Map owned products to shared entitlements and include them in restore results.
 - Extract reusable price and inventory queries from the Store Debug Shop.
