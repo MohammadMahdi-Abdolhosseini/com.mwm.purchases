@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.13] - 2026-12-05
 
 - Correct the StoreQueries script GUID so Unity imports it and the Debug Shop compiles.
 
