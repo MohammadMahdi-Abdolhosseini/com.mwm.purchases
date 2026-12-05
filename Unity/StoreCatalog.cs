@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Mwm.Purchases
@@ -21,6 +22,12 @@ namespace Mwm.Purchases
         public Entry[] products = Array.Empty<Entry>();
 
         public static StoreCatalog Load() => Resources.Load<StoreCatalog>("MwmStoreCatalog");
+
+        public IReadOnlyList<string> EntitlementIds() => Array.AsReadOnly(
+            (products ?? Array.Empty<Entry>()).Where(entry => entry != null && entry.kind != ProductKind.Consumable)
+                .SelectMany(entry => entry.entitlementIds ?? Array.Empty<string>())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray());
 
         public string PublicKey(string store) => store switch
         {

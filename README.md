@@ -16,6 +16,16 @@ Use `RestoreResult.Entitlements` for restored ownership. After `PurchaseAsync` r
 
 Presenters and initializers can share `StoreQueries.LoadPricesAsync` and `StoreQueries.LoadPurchasedSkusAsync` with a connected provider. The latter is a diagnostic inventory query that includes unconsumed products. Use `PurchaseService.RestoreAsync` for verified entitlement and fulfillment decisions.
 
+### React to entitlement changes in Unity
+
+1. Assign entitlement IDs in **Store Setup > Products**. Give a standalone product and a bundle the same ID when either should unlock the same content.
+2. Place one **Entitlement Source** on the billing owner. In your startup code, call `service.Ownership.SeedPermanentOwnership(cachedPermanentProductIds)` and `source.Bind(service)` before awaiting the store connection. Use a cache scoped to the current storefront and account. Once connected, call `RestoreAsync` on that same service. Alternatively, `source.InitializeAsync` applies the cache and restores when the provider is already connected.
+3. Add **Entitlement Listener** to a button or view, assign the source, and select an ID in the **Entitlement** dropdown. Wire **On Unknown**, **On Not Owned**, or **On Owned** to your actions. For a button use `Button.interactable` or change a child object so the listener stays enabled. A view created in another scene can receive the shared source through `listener.Bind(source)`.
+
+The listener applies the current state when enabled and raises the corresponding event again only when that entitlement changes. Checkout updates ownership after verification, and a successful restore reconciles the inventory. Failed restores keep the last known state. Consumable fulfillment remains independent of durable entitlement access. Subscriptions require a verified store result in the current session. Refresh on startup and as needed during a long session or after the app returns to the foreground.
+
+Use the service on Unity's main thread when it is bound to scene UI. Save `service.Ownership.OwnedPermanentProductIds` from your ownership observer, or after successful checkout and restore. The package handles the ownership state and events, and the game chooses where to persist its account-scoped cache. On account or store change, use a fresh service and bind the source to it.
+
 ## Existing save data
 
 - Keep the `economy` save and its `fulfilledPurchases` history. The existing Bazaar history uses the raw purchase token and Myket uses `myket:` plus the token. Resolve those identities in the game's fulfillment adapter before issuing a new reward.

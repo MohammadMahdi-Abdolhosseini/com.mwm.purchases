@@ -68,7 +68,75 @@ Equal(false, RialPrice.TryParse("9223372036854775807 toman", out _));
 Equal("12,345 rial", RialPrice.FormatRial(rialPrice, currency: " rial"));
 Equal("1,234 تومان", RialPrice.FormatToman(rialPrice));
 
+await VerifyOwnershipEvents();
+
 Console.WriteLine("Purchase and rial price checks passed.");
+
+static async Task VerifyOwnershipEvents()
+{
+    var provider = new Provider();
+    var products = new[]
+    {
+        new StoreProduct("single", ProductKind.Permanent, "single-sku", new[] { "tools" }),
+        new StoreProduct("bundle", ProductKind.Permanent, "bundle-sku", new[] { "tools", "levels" }),
+        new StoreProduct("pass", ProductKind.Subscription, "pass-sku", new[] { "weekly" }),
+        new StoreProduct("coins", ProductKind.Consumable, "coins", new[] { "wallet" })
+    };
+    var service = new PurchaseService(provider, new Ledger { AllowSave = true }, products);
+    var ownership = service.Ownership;
+    int updates = 0;
+    ownership.Changed += () => updates++;
+    Equal(EntitlementState.Unknown, ownership.GetState("tools"));
+    ownership.SeedPermanentOwnership(new[] { "single", "pass", "coins", "missing" });
+    Equal(EntitlementState.Owned, ownership.GetState("tools"));
+    Equal(EntitlementState.Unknown, ownership.GetState("weekly"));
+    Equal("single", ownership.OwnedPermanentProductIds.Single());
+
+    provider.Inventory = Task.FromException<IReadOnlyList<StoreTransaction>>(new InvalidOperationException("offline"));
+    try { await service.RestoreAsync(); throw new Exception("Restore should fail offline."); }
+    catch (InvalidOperationException failure) when (failure.Message == "offline") { }
+    Equal(EntitlementState.Owned, ownership.GetState("tools"));
+    Equal(1, updates);
+
+    var inventory = new TaskCompletionSource<IReadOnlyList<StoreTransaction>>();
+    provider.Inventory = inventory.Task;
+    Task<RestoreResult> restore = service.RestoreAsync();
+    Equal(PurchaseOutcome.Owned, await service.PurchaseAsync("bundle"));
+    inventory.SetResult(Array.Empty<StoreTransaction>());
+    await restore;
+    Equal(EntitlementState.Owned, ownership.GetState("tools"));
+    Equal(EntitlementState.Owned, ownership.GetState("levels"));
+    Equal(EntitlementState.NotOwned, ownership.GetState("weekly"));
+    Equal("bundle", ownership.OwnedPermanentProductIds.Single());
+
+    provider.Inventory = Task.FromResult<IReadOnlyList<StoreTransaction>>(new[]
+    {
+        new StoreTransaction("single-sku", "permanent", "", StorePurchaseStatus.Purchased),
+        new StoreTransaction("pass-sku", "subscription", "", StorePurchaseStatus.Purchased)
+    });
+    await service.RestoreAsync();
+    Equal(EntitlementState.Owned, ownership.GetState("tools"));
+    Equal(EntitlementState.NotOwned, ownership.GetState("levels"));
+    Equal(EntitlementState.Owned, ownership.GetState("weekly"));
+    Equal("single", ownership.OwnedPermanentProductIds.Single());
+
+    int beforeConsumable = updates;
+    provider.AllowConsume = true;
+    Equal(PurchaseOutcome.Fulfilled, await service.PurchaseAsync("coins"));
+    Equal(EntitlementState.NotOwned, ownership.GetState("wallet"));
+    Equal(beforeConsumable, updates);
+
+    var earlierInventory = new TaskCompletionSource<IReadOnlyList<StoreTransaction>>();
+    provider.Inventory = earlierInventory.Task;
+    Task<RestoreResult> earlierRestore = service.RestoreAsync();
+    provider.Inventory = Task.FromResult<IReadOnlyList<StoreTransaction>>(Array.Empty<StoreTransaction>());
+    await service.RestoreAsync();
+    earlierInventory.SetResult(new[] { new StoreTransaction("single-sku", "old", "", StorePurchaseStatus.Purchased) });
+    await earlierRestore;
+    Equal(EntitlementState.NotOwned, ownership.GetState("tools"));
+    ownership.SeedPermanentOwnership(new[] { "single" });
+    Equal(EntitlementState.NotOwned, ownership.GetState("tools"));
+}
 
 static void Equal<T>(T expected, T actual)
 {
@@ -104,12 +172,13 @@ sealed class Provider : IPaymentProvider
     public int Consumes { get; private set; }
     public bool AllowConsume { get; set; }
     public TaskCompletionSource<bool> ConsumeGate { get; set; }
+    public Task<IReadOnlyList<StoreTransaction>> Inventory { get; set; }
 
     public Task<StoreTransaction> PurchaseAsync(string sku, ProductKind kind, string payload, string offerToken, CancellationToken cancellationToken)
         => Task.FromResult(new StoreTransaction(sku, Consumable.Token, Consumable.OrderId, NextStatus));
 
     public Task<IReadOnlyList<StoreTransaction>> GetPurchasesAsync(CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<StoreTransaction>>(new[] { Consumable, new StoreTransaction("premium", "other", "", StorePurchaseStatus.Purchased) });
+        => Inventory ?? Task.FromResult<IReadOnlyList<StoreTransaction>>(new[] { Consumable, new StoreTransaction("premium", "other", "", StorePurchaseStatus.Purchased) });
 
     public Task<bool> ConsumeAsync(string token, CancellationToken cancellationToken)
     {

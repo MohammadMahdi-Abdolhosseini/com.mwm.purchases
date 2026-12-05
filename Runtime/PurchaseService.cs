@@ -43,7 +43,10 @@ namespace Mwm.Purchases
             if (string.IsNullOrWhiteSpace(provider.StoreId) || skus.Keys.Any(string.IsNullOrWhiteSpace) ||
                 this.products.Keys.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("Store ID, product IDs, and SKUs must be nonempty.");
+            Ownership = new EntitlementOwnership(this.products, ResolveEntitlements);
         }
+
+        public EntitlementOwnership Ownership { get; }
 
         public async Task<PurchaseOutcome> PurchaseAsync(string productId, string payload = null,
             string offerToken = null, CancellationToken cancellationToken = default)
@@ -63,6 +66,7 @@ namespace Mwm.Purchases
         public async Task<RestoreResult> RestoreAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            long restoreRevision = Ownership.BeginRestore();
             var owned = new List<string>();
             var ownedSet = new HashSet<string>();
             var processed = new List<(StoreTransaction, PurchaseOutcome)>();
@@ -73,7 +77,7 @@ namespace Mwm.Purchases
                     !string.IsNullOrEmpty(transaction.Token) && !seen.Add(transaction.Token))
                     continue;
 
-                PurchaseOutcome outcome = await FulfillAsync(transaction, cancellationToken);
+                PurchaseOutcome outcome = await FulfillCoreAsync(transaction, cancellationToken);
                 if (outcome == PurchaseOutcome.Owned)
                 {
                     string id = skus[transaction.Sku].Id;
@@ -85,6 +89,8 @@ namespace Mwm.Purchases
                     processed.Add((transaction, outcome));
                 }
             }
+            cancellationToken.ThrowIfCancellationRequested();
+            Ownership.CompleteRestore(restoreRevision, owned);
             return new RestoreResult(owned, ResolveEntitlements(owned), processed);
         }
 
@@ -110,6 +116,17 @@ namespace Mwm.Purchases
         }
 
         public async Task<PurchaseOutcome> FulfillAsync(StoreTransaction transaction, CancellationToken cancellationToken = default)
+        {
+            PurchaseOutcome result = await FulfillCoreAsync(transaction, cancellationToken);
+            if (result == PurchaseOutcome.Owned)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Ownership.ConfirmPurchase(skus[transaction.Sku].Id);
+            }
+            return result;
+        }
+
+        private async Task<PurchaseOutcome> FulfillCoreAsync(StoreTransaction transaction, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             switch (transaction.Status)

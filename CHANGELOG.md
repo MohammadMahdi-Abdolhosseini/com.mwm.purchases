@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Track entitlement changes after checkout and restore, with immediate access from cached permanent purchases.
+- Add an Entitlement Listener with Unity events and a catalog-backed entitlement picker.
+
 ## [0.1.10] - 2026-12-05
 
 - Update the README and package adoption skill.

@@ -11,6 +11,8 @@ Install the purchase core and the adapter for each shipped storefront. In **Tool
 
 ## Implementation
 
+- For Unity events, give the billing owner an **Entitlement Source** and each paid view an **Entitlement Listener**. Seed `PurchaseService.Ownership` with cached permanent product IDs and bind the source at startup. Restore after connection. Select the catalog ID in the Inspector and wire **On Unknown**, **On Not Owned**, and **On Owned**. Keep the listener enabled so it can observe subsequent purchases.
+
 - Await `PurchaseAsync` for the chosen game product ID. For an `Owned` result, add the product ID to the game's ownership set and call `ResolveEntitlements(ownedProductIds)`. For example, assign `tools` to both a standalone pack and a bundle to unlock it through either purchase. The resolved list contains each entitlement once. Consumables grant rewards through fulfillment.
 - Await `RestoreAsync` and use `RestoreResult.Entitlements` and `OwnedProducts` to refresh content gates. Use the same resolver for cached product IDs. If a receipt verifier is supplied, ownership and fulfillment run through it.
 - Reuse `StoreQueries.LoadPricesAsync` and `StoreQueries.LoadPurchasedSkusAsync` for price and inventory views. Prices are keyed by store SKU. Purchased SKUs can include unconsumed products. Use `PurchaseService` for verified ownership and rewards. `RialPrice.TryParse`, `FormatRial`, and `FormatToman` support normalized Iranian price display.
