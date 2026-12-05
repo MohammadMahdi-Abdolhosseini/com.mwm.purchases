@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Map owned products to shared entitlements and include them in restore results.
+- Extract reusable price and inventory queries from the Store Debug Shop.
+
 ## [0.1.8] - 2026-12-01
 
 - Add a TextMeshPro build version label and show update check results in the Store Debug Shop.

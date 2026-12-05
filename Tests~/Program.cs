@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
@@ -7,8 +8,19 @@ using Mwm.Purchases;
 var provider = new Provider();
 var ledger = new Ledger();
 var product = new StoreProduct("coins", ProductKind.Consumable);
-var durable = new StoreProduct("premium", ProductKind.Permanent);
-var service = new PurchaseService(provider, ledger, new[] { product, durable });
+var durable = new StoreProduct("premium", ProductKind.Permanent, "premium", new[] { "tools" });
+var bundle = new StoreProduct("all-in-one", ProductKind.Permanent, "bundle-sku", new[] { "tools", "levels" });
+var service = new PurchaseService(provider, ledger, new[] { product, durable, bundle });
+
+var prices = await StoreQueries.LoadPricesAsync(provider, new[] { product, durable, bundle });
+Equal("1200 IRR", prices["bundle-sku"]);
+var purchasedSkus = await StoreQueries.LoadPurchasedSkusAsync(provider);
+Equal(true, purchasedSkus.Contains("premium"));
+Equal(false, purchasedSkus.Contains("bundle-sku"));
+Equal("tools", string.Join(",", service.ResolveEntitlements(new[] { "premium" })));
+Equal("tools,levels", string.Join(",", service.ResolveEntitlements(new[] { "all-in-one" })));
+Equal("tools,levels", string.Join(",", service.ResolveEntitlements(new[] { "premium", "all-in-one", "unknown", "coins" })));
+Equal(0, service.ResolveEntitlements(Array.Empty<string>()).Count);
 
 Equal(PurchaseOutcome.Retryable, await service.PurchaseAsync("coins"));
 Equal(0, provider.Consumes);
@@ -22,6 +34,7 @@ provider.AllowConsume = true;
 var restored = await service.RestoreAsync();
 Equal(PurchaseOutcome.Fulfilled, restored.Fulfillment[0].Outcome);
 Equal("premium", restored.OwnedProducts[0]);
+Equal("tools", restored.Entitlements[0]);
 Equal(1, ledger.Rewards);
 Equal(2, provider.Consumes);
 
@@ -83,7 +96,9 @@ sealed class Provider : IPaymentProvider
     public Task<bool> ConnectAsync(CancellationToken cancellationToken) => Task.FromResult(true);
     public void Disconnect() { }
     public Task<IReadOnlyList<StorePrice>> GetPricesAsync(IReadOnlyList<string> skus, ProductKind kind,
-        CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<StorePrice>>(Array.Empty<StorePrice>());
+        CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<StorePrice>>(skus.Select(sku =>
+            new StorePrice(sku, "1200 IRR")).ToArray());
     public StoreTransaction Consumable { get; } = new("coins", "token", "order", StorePurchaseStatus.Purchased);
     public StorePurchaseStatus NextStatus { get; set; } = StorePurchaseStatus.Purchased;
     public int Consumes { get; private set; }

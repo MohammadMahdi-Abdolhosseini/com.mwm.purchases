@@ -101,6 +101,7 @@ namespace Mwm.Purchases
             private int index;
             private StoreCatalog.Entry entry;
             private StoreCatalog.Entry originalEntry;
+            private string entitlementIds;
             private string error;
 
             internal static void Open(StoreCatalog catalog, int index)
@@ -111,6 +112,7 @@ namespace Mwm.Purchases
                 popup.index = index;
                 var original = index < 0 ? new StoreCatalog.Entry() : catalog.products[index];
                 popup.originalEntry = original;
+                popup.entitlementIds = string.Join(", ", original.entitlementIds ?? Array.Empty<string>());
                 popup.entry = new StoreCatalog.Entry
                 {
                     productId = original.productId, kind = original.kind,
@@ -126,6 +128,10 @@ namespace Mwm.Purchases
                 entry.kind = (ProductKind)EditorGUILayout.EnumPopup("Kind", entry.kind);
                 entry.bazaarSku = EditorGUILayout.TextField("Bazaar SKU", entry.bazaarSku ?? "");
                 entry.myketSku = EditorGUILayout.TextField("Myket SKU", entry.myketSku ?? "");
+                using (new EditorGUI.DisabledScope(entry.kind == ProductKind.Consumable))
+                    entitlementIds = EditorGUILayout.TextField(
+                        new GUIContent("Entitlement IDs", "Comma-separated IDs. Products can grant the same entitlement."),
+                        entitlementIds ?? "");
                 if (!string.IsNullOrEmpty(error))
                     EditorGUILayout.HelpBox(error, MessageType.Error);
                 if (!GUILayout.Button("Save"))
@@ -134,6 +140,9 @@ namespace Mwm.Purchases
                 entry.productId = entry.productId.Trim();
                 entry.bazaarSku = entry.bazaarSku.Trim();
                 entry.myketSku = entry.myketSku.Trim();
+                entry.entitlementIds = entry.kind == ProductKind.Consumable ? Array.Empty<string>() :
+                    entitlementIds.Split(',').Select(id => id.Trim()).Where(id => id.Length > 0)
+                        .Distinct(StringComparer.Ordinal).ToArray();
                 var updated = catalog.products.ToList();
                 if (index < 0) updated.Add(entry);
                 else if (index < updated.Count && ReferenceEquals(updated[index], originalEntry)) updated[index] = entry;

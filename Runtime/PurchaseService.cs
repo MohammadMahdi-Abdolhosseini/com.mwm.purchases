@@ -10,13 +10,16 @@ namespace Mwm.Purchases
 
     public sealed class RestoreResult
     {
-        internal RestoreResult(List<string> ownedProducts, List<(StoreTransaction Transaction, PurchaseOutcome Outcome)> fulfillment)
+        internal RestoreResult(List<string> ownedProducts, IReadOnlyList<string> entitlements,
+            List<(StoreTransaction Transaction, PurchaseOutcome Outcome)> fulfillment)
         {
             OwnedProducts = ownedProducts.AsReadOnly();
+            Entitlements = entitlements;
             Fulfillment = fulfillment.AsReadOnly();
         }
 
         public IReadOnlyList<string> OwnedProducts { get; }
+        public IReadOnlyList<string> Entitlements { get; }
         public IReadOnlyList<(StoreTransaction Transaction, PurchaseOutcome Outcome)> Fulfillment { get; }
     }
 
@@ -82,7 +85,28 @@ namespace Mwm.Purchases
                     processed.Add((transaction, outcome));
                 }
             }
-            return new RestoreResult(owned, processed);
+            return new RestoreResult(owned, ResolveEntitlements(owned), processed);
+        }
+
+        /// <summary>Resolves entitlement IDs from verified or previously cached game product ownership.</summary>
+        public IReadOnlyList<string> ResolveEntitlements(IEnumerable<string> ownedProductIds)
+        {
+            if (ownedProductIds == null)
+                throw new ArgumentNullException(nameof(ownedProductIds));
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var entitlements = new List<string>();
+            foreach (string id in ownedProductIds)
+            {
+                if (id == null || !products.TryGetValue(id, out StoreProduct product) ||
+                    product.Kind == ProductKind.Consumable)
+                    continue;
+
+                foreach (string entitlement in product.EntitlementIds)
+                    if (seen.Add(entitlement))
+                        entitlements.Add(entitlement);
+            }
+            return entitlements.AsReadOnly();
         }
 
         public async Task<PurchaseOutcome> FulfillAsync(StoreTransaction transaction, CancellationToken cancellationToken = default)

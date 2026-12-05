@@ -8,6 +8,14 @@ The game must atomically persist the reward and its purchase identity in `GrantO
 
 Use `RialPrice.TryParse(storePrice.DisplayPrice, out long rials)` for whole store prices in Iranian rials or tomans. An unlabeled amount is treated as rials. Use `RialPrice.FormatRial(rials)` or `RialPrice.FormatToman(rials)` for grouped display amounts. Toman display truncates any rial remainder.
 
+## Entitlement mapping
+
+In **Store Setup > Products**, enter comma-separated **Entitlement IDs** for each SKU entry. For example, give both `tools_pack` and `all_in_one` the `tools` entitlement, and give `all_in_one` additional entitlements. Owning either product unlocks `tools`. Existing catalog entries start with no mappings. Code-built catalogs can pass entitlement IDs to the four-argument `StoreProduct` constructor.
+
+Use `RestoreResult.Entitlements` for restored ownership. After `PurchaseAsync` returns `Owned`, add the purchased game product ID to the game's ownership set and call `ResolveEntitlements(ownedProductIds)`. You can also resolve IDs from the game's offline cache. Entitlements are deduplicated and consumables do not grant them. The game still owns its saved ownership and unlock behavior.
+
+Presenters and initializers can share `StoreQueries.LoadPricesAsync` and `StoreQueries.LoadPurchasedSkusAsync` with a connected provider. The latter is a diagnostic inventory query that includes unconsumed products. Use `PurchaseService.RestoreAsync` for verified entitlement and fulfillment decisions.
+
 ## Existing save data
 
 - Keep the `economy` save and its `fulfilledPurchases` history. The existing Bazaar history uses the raw purchase token and Myket uses `myket:` plus the token. Resolve those identities in the game's fulfillment adapter before issuing a new reward.

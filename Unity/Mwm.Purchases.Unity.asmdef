@@ -1,4 +1,4 @@
 {
   "name": "Mwm.Purchases.Unity",
-  "references": ["Mwm.Purchases", "Unity.TextMeshPro"]
+  "references": ["Mwm.Purchases", "Unity.TextMeshPro", "UnityEngine.UI"]
 }

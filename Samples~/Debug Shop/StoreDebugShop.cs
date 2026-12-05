@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
@@ -289,18 +288,12 @@ public sealed class StoreDebugShop : MonoBehaviour
         prices.Clear();
         try
         {
-            foreach (var group in products.GroupBy(product => product.Kind))
+            var storePrices = await StoreQueries.LoadPricesAsync(provider, products, token);
+            foreach (var price in storePrices)
             {
-                var result = await provider.GetPricesAsync(group.Select(product => product.Sku).ToArray(),
-                    group.Key, token);
-                foreach (var price in result)
-                {
-                    if (string.IsNullOrWhiteSpace(price.DisplayPrice))
-                        continue;
-                    prices[price.Sku] = RialPrice.TryParse(price.DisplayPrice, out long rials)
-                        ? RialPrice.FormatRial(rials, currency: " IRR")
-                        : price.DisplayPrice;
-                }
+                prices[price.Key] = RialPrice.TryParse(price.Value, out long rials)
+                    ? RialPrice.FormatRial(rials, currency: " IRR")
+                    : price.Value;
             }
             summary.Add($"{prices.Count} prices loaded.");
         }
@@ -313,10 +306,7 @@ public sealed class StoreDebugShop : MonoBehaviour
         ownedSkus.Clear();
         try
         {
-            var inventory = await provider.GetPurchasesAsync(token);
-            foreach (var transaction in inventory)
-                if (transaction.Status == StorePurchaseStatus.Purchased && !string.IsNullOrEmpty(transaction.Sku))
-                    ownedSkus.Add(transaction.Sku);
+            ownedSkus.UnionWith(await StoreQueries.LoadPurchasedSkusAsync(provider, token));
             ownershipLoaded = true;
             summary.Add($"{ownedSkus.Count} owned SKUs.");
         }

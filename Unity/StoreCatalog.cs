@@ -13,6 +13,7 @@ namespace Mwm.Purchases
             public ProductKind kind;
             public string bazaarSku;
             public string myketSku;
+            public string[] entitlementIds = Array.Empty<string>();
         }
 
         public string bazaarPublicKey;
@@ -36,7 +37,7 @@ namespace Mwm.Purchases
             {
                 string sku = store == "bazaar" ? entry.bazaarSku : entry.myketSku;
                 if (!string.IsNullOrWhiteSpace(sku))
-                    result.Add(new StoreProduct(entry.productId, entry.kind, sku));
+                    result.Add(new StoreProduct(entry.productId, entry.kind, sku, entry.entitlementIds));
             }
             return result;
         }

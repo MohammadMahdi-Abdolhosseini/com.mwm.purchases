@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,15 +24,24 @@ namespace Mwm.Purchases
     public sealed class StoreProduct
     {
         public StoreProduct(string id, ProductKind kind, string sku = null)
+            : this(id, kind, sku, Array.Empty<string>())
+        {
+        }
+
+        public StoreProduct(string id, ProductKind kind, string sku, IEnumerable<string> entitlementIds)
         {
             Id = id;
             Sku = sku ?? id;
             Kind = kind;
+            EntitlementIds = Array.AsReadOnly((entitlementIds ?? Array.Empty<string>())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal).ToArray());
         }
 
         public string Id { get; }
         public string Sku { get; }
         public ProductKind Kind { get; }
+        public IReadOnlyList<string> EntitlementIds { get; }
     }
 
     public sealed class StoreTransaction
