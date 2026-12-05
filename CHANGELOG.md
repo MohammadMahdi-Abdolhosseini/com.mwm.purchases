@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.10] - 2026-12-05
+
+- Update the README and package adoption skill.
+
 ## [0.1.9] - 2026-12-05
 
 - Map owned products to shared entitlements and include them in restore results.
