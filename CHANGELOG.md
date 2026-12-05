@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.1.12] - 2026-12-05
 
 - Use PurchaseService and Entitlement Source in the Store Debug Shop and list entitlement ownership below the products.
 
