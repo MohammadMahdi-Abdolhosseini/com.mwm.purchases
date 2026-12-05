@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
@@ -15,19 +16,23 @@ public sealed class StoreDebugShop : MonoBehaviour
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, string> prices = new();
-    private readonly HashSet<string> ownedSkus = new();
+    private readonly HashSet<string> unconsumedSkus = new();
+    private readonly Dictionary<string, Text> entitlementLabels = new();
     private IPaymentProvider provider;
+    private PurchaseService purchaseService;
+    private EntitlementSource entitlementSource;
     private IReadOnlyList<StoreProduct> products = Array.Empty<StoreProduct>();
     private string store = "bazaar";
     private string status = "Connecting to the store…";
     private bool connected;
-    private bool ownershipLoaded;
+    private bool inventoryLoaded;
     private bool busy;
     private static readonly Color PanelColor = new(0.11f, 0.14f, 0.19f);
     private static readonly Color ButtonColor = new(0.18f, 0.34f, 0.50f);
     [SerializeField] private Canvas canvas;
     private RectTransform safeArea;
     private RectTransform productList;
+    private RectTransform entitlementList;
     private Text statusLabel;
     private Button updateButton;
     private Text updateButtonLabel;
@@ -136,6 +141,11 @@ public sealed class StoreDebugShop : MonoBehaviour
         connectButton = CreateButton(content, "Refresh prices and ownership", () => Run(RefreshStore));
         productList = CreateRect("Products", content);
         AddVerticalLayout(productList).spacing = 8;
+        CreateLabel(content, "Entitlements", 26).fontStyle = FontStyle.Bold;
+        entitlementList = CreateRect("Entitlement Ownership", content);
+        AddVerticalLayout(entitlementList).spacing = 8;
+        entitlementSource = gameObject.AddComponent<EntitlementSource>();
+        entitlementSource.Changed += RefreshEntitlements;
     }
 
     private void Update()
@@ -224,13 +234,15 @@ public sealed class StoreDebugShop : MonoBehaviour
         foreach (var product in products)
         {
             bool hasPrice = prices.TryGetValue(product.Sku, out string price);
-            bool owned = ownedSkus.Contains(product.Sku);
             bool consumable = product.Kind == ProductKind.Consumable;
-            string ownership = !ownershipLoaded ? "Ownership unknown" : owned
-                ? (consumable ? "Unconsumed" : "Owned") : (consumable ? "No unconsumed purchase" : "Not owned");
+            EntitlementState state = consumable
+                ? (unconsumedSkus.Contains(product.Sku) ? EntitlementState.Owned :
+                    inventoryLoaded ? EntitlementState.NotOwned : EntitlementState.Unknown)
+                : purchaseService.Ownership.GetProductState(product.Id);
+            string ownership = consumable && state == EntitlementState.Owned ? "Unconsumed" : OwnershipText(state);
             var button = CreateButton(productList, $"{product.Id} / {price ?? "Price unavailable"} / {ownership}",
                 () => Run(() => Checkout(product)));
-            productButtons.Add((button, hasPrice && ownershipLoaded && !owned));
+            productButtons.Add((button, hasPrice && state == EntitlementState.NotOwned));
         }
     }
 
@@ -279,12 +291,42 @@ public sealed class StoreDebugShop : MonoBehaviour
         provider = store == "bazaar"
             ? (IPaymentProvider)Activator.CreateInstance(type, key)
             : (IPaymentProvider)type.GetMethod("Create", new[] { typeof(string) }).Invoke(null, new object[] { key });
+        purchaseService = new PurchaseService(provider, new DeferredFulfillment(), products);
+        entitlementSource.Bind(purchaseService);
+        foreach (string id in catalog.EntitlementIds())
+            entitlementLabels.Add(id, CreateLabel(entitlementList, "", 22));
+        if (entitlementLabels.Count == 0)
+            CreateLabel(entitlementList, "No entitlement IDs configured in Store Setup.", 22);
+        RefreshEntitlements();
         RebuildProducts();
     }
 
     private async Task RefreshInventoryAndPrices(CancellationToken token)
     {
-        var summary = new List<string>();
+        string pricesStatus = await RefreshPrices(token);
+        string inventoryStatus;
+        try
+        {
+            RestoreResult restored = await purchaseService.RestoreAsync(token);
+            unconsumedSkus.Clear();
+            unconsumedSkus.UnionWith(restored.Fulfillment.Where(item => item.Outcome == PurchaseOutcome.Retryable &&
+                item.Transaction.Status == StorePurchaseStatus.Purchased).Select(item => item.Transaction.Sku));
+            inventoryLoaded = true;
+            inventoryStatus = $"Restored {restored.OwnedProducts.Count} owned products. " +
+                $"{unconsumedSkus.Count} products with unconsumed purchases.";
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            inventoryStatus = $"Restore failed. {error.GetBaseException().Message}";
+        }
+
+        token.ThrowIfCancellationRequested();
+        RebuildProducts();
+        status = $"{pricesStatus} {inventoryStatus}";
+    }
+
+    private async Task<string> RefreshPrices(CancellationToken token)
+    {
         prices.Clear();
         try
         {
@@ -295,37 +337,47 @@ public sealed class StoreDebugShop : MonoBehaviour
                     ? RialPrice.FormatRial(rials, currency: " IRR")
                     : price.Value;
             }
-            summary.Add($"{prices.Count} prices loaded.");
+            return $"{prices.Count} prices loaded.";
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
-            summary.Add($"Price lookup failed. {error.GetBaseException().Message}");
+            return $"Price lookup failed. {error.GetBaseException().Message}";
         }
-
-        ownershipLoaded = false;
-        ownedSkus.Clear();
-        try
-        {
-            ownedSkus.UnionWith(await StoreQueries.LoadPurchasedSkusAsync(provider, token));
-            ownershipLoaded = true;
-            summary.Add($"{ownedSkus.Count} owned SKUs.");
-        }
-        catch (Exception error) when (!token.IsCancellationRequested)
-        {
-            summary.Add($"Ownership lookup failed. {error.GetBaseException().Message}");
-        }
-
-        token.ThrowIfCancellationRequested();
-        RebuildProducts();
-        status = string.Join(" ", summary);
     }
+
+    private void RefreshEntitlements()
+    {
+        foreach (var row in entitlementLabels)
+            row.Value.text = $"{row.Key} / {OwnershipText(entitlementSource.Ownership.GetState(row.Key))}";
+    }
+
+    private static string OwnershipText(EntitlementState state) => state switch
+    {
+        EntitlementState.Owned => "Owned",
+        EntitlementState.NotOwned => "Not owned",
+        _ => "Ownership unknown"
+    };
 
     private async Task Checkout(StoreProduct product)
     {
         var token = lifetime.Token;
-        var result = await provider.PurchaseAsync(product.Sku, product.Kind, "", null, token);
-        await RefreshInventoryAndPrices(token);
-        status = $"Checkout result · {result.Status}. {status}";
+        PurchaseOutcome result = await purchaseService.PurchaseAsync(product.Id, cancellationToken: token);
+        string checkoutStatus = $"Checkout result · {result}.";
+        if (product.Kind == ProductKind.Consumable && result == PurchaseOutcome.Retryable)
+        {
+            unconsumedSkus.Add(product.Sku);
+            checkoutStatus = "Consumable purchased. Fulfillment is deferred by the debug shop.";
+        }
+        string pricesStatus = await RefreshPrices(token);
+        token.ThrowIfCancellationRequested();
+        RebuildProducts();
+        status = $"{checkoutStatus} {pricesStatus}";
+    }
+
+    private sealed class DeferredFulfillment : IPurchaseFulfillment
+    {
+        public Task<GrantResult> GrantOnceAsync(PurchaseIdentity identity, StoreProduct product,
+            CancellationToken cancellationToken) => Task.FromResult(GrantResult.RetryableFailure);
     }
 
     private async Task CheckForUpdate()
@@ -389,6 +441,8 @@ public sealed class StoreDebugShop : MonoBehaviour
     private void OnDestroy()
     {
         lifetime.Cancel();
+        if (entitlementSource)
+            entitlementSource.Changed -= RefreshEntitlements;
         provider?.Disconnect();
         if (provider is MonoBehaviour receiver && receiver)
             Destroy(receiver.gameObject);

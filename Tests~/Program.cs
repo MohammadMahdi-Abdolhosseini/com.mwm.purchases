@@ -89,6 +89,8 @@ static async Task VerifyOwnershipEvents()
     Equal(EntitlementState.Unknown, ownership.GetState("tools"));
     ownership.SeedPermanentOwnership(new[] { "single", "pass", "coins", "missing" });
     Equal(EntitlementState.Owned, ownership.GetState("tools"));
+    Equal(EntitlementState.Owned, ownership.GetProductState("single"));
+    Equal(EntitlementState.Unknown, ownership.GetProductState("bundle"));
     Equal(EntitlementState.Unknown, ownership.GetState("weekly"));
     Equal("single", ownership.OwnedPermanentProductIds.Single());
 
@@ -117,6 +119,8 @@ static async Task VerifyOwnershipEvents()
     await service.RestoreAsync();
     Equal(EntitlementState.Owned, ownership.GetState("tools"));
     Equal(EntitlementState.NotOwned, ownership.GetState("levels"));
+    Equal(EntitlementState.NotOwned, ownership.GetProductState("bundle"));
+    Equal(EntitlementState.Owned, ownership.GetProductState("single"));
     Equal(EntitlementState.Owned, ownership.GetState("weekly"));
     Equal("single", ownership.OwnedPermanentProductIds.Single());
 

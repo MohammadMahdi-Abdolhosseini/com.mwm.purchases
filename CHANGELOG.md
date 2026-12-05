@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use PurchaseService and Entitlement Source in the Store Debug Shop and list entitlement ownership below the products.
+
 ## [0.1.11] - 2026-12-05
 
 - Track entitlement changes after checkout and restore, with immediate access from cached permanent purchases.

@@ -46,6 +46,17 @@ namespace Mwm.Purchases
             }
         }
 
+        /// <summary>Returns durable ownership for a game product ID.</summary>
+        public EntitlementState GetProductState(string productId)
+        {
+            lock (gate)
+            {
+                if (owned.ContainsKey(productId ?? string.Empty))
+                    return EntitlementState.Owned;
+                return lastRestore == 0 ? EntitlementState.Unknown : EntitlementState.NotOwned;
+            }
+        }
+
         /// <summary>Applies cached permanent purchases before the first successful restore.</summary>
         public void SeedPermanentOwnership(IEnumerable<string> productIds)
         {
