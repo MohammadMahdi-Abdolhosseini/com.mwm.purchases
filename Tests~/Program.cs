@@ -69,8 +69,60 @@ Equal("12,345 rial", RialPrice.FormatRial(rialPrice, currency: " rial"));
 Equal("1,234 تومان", RialPrice.FormatToman(rialPrice));
 
 await VerifyOwnershipEvents();
+await VerifyInconclusiveRestore();
+await VerifyCallerCancellation();
 
 Console.WriteLine("Purchase and rial price checks passed.");
+
+static async Task VerifyInconclusiveRestore()
+{
+    var provider = new Provider();
+    var product = new StoreProduct("premium", ProductKind.Permanent);
+    var service = new PurchaseService(provider, new Ledger(), new[] { product }, (_, _) => Task.FromResult(false));
+    service.Ownership.SeedPermanentOwnership(new[] { product.Id });
+    await service.RestoreAsync();
+    Equal(EntitlementState.Owned, service.Ownership.GetProductState(product.Id));
+    provider.Inventory = Task.FromResult<IReadOnlyList<StoreTransaction>>(Array.Empty<StoreTransaction>());
+    await service.RestoreAsync();
+    Equal(EntitlementState.NotOwned, service.Ownership.GetProductState(product.Id));
+
+    provider.Inventory = Task.FromResult<IReadOnlyList<StoreTransaction>>(new[]
+    {
+        new StoreTransaction(product.Sku, "token", "order", StorePurchaseStatus.Purchased)
+    });
+    var verdict = PurchaseVerification.Inconclusive;
+    var typedService = new PurchaseService(provider, new Ledger(), new[] { product },
+        (_, _) => Task.FromResult(verdict), CancellationToken.None);
+    typedService.Ownership.SeedPermanentOwnership(new[] { product.Id });
+    Equal(PurchaseOutcome.Retryable, (await typedService.RestoreAsync()).Fulfillment.Single().Outcome);
+    Equal(EntitlementState.Owned, typedService.Ownership.GetProductState(product.Id));
+    verdict = PurchaseVerification.Rejected;
+    Equal(PurchaseOutcome.Failed, (await typedService.RestoreAsync()).Fulfillment.Single().Outcome);
+    Equal(EntitlementState.NotOwned, typedService.Ownership.GetProductState(product.Id));
+}
+
+static async Task VerifyCallerCancellation()
+{
+    var provider = new Provider { ConsumeGate = new TaskCompletionSource<bool>() };
+    var ledger = new Ledger { AllowSave = true };
+    var service = new PurchaseService(provider, ledger, new[] { new StoreProduct("coins", ProductKind.Consumable) });
+    using var firstCaller = new CancellationTokenSource();
+    using var secondCaller = new CancellationTokenSource();
+    Task<PurchaseOutcome> first = service.FulfillAsync(provider.Consumable, firstCaller.Token);
+    Task<PurchaseOutcome> second = service.FulfillAsync(provider.Consumable, secondCaller.Token);
+    Task<PurchaseOutcome> remaining = service.FulfillAsync(provider.Consumable);
+    firstCaller.Cancel();
+    secondCaller.Cancel();
+    foreach (var task in new[] { first, second })
+    {
+        try { await task.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("Expected caller cancellation."); }
+        catch (OperationCanceledException) { }
+    }
+    provider.ConsumeGate.SetResult(true);
+    Equal(PurchaseOutcome.Fulfilled, await remaining);
+    Equal(1, ledger.Rewards);
+    Equal(1, provider.Consumes);
+}
 
 static async Task VerifyOwnershipEvents()
 {

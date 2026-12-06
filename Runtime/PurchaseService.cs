@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 namespace Mwm.Purchases
 {
     public enum PurchaseOutcome { Failed, Canceled, Pending, Owned, Fulfilled, Retryable, UnknownProduct }
+    public enum PurchaseVerification { Inconclusive, Verified, Rejected }
 
     public sealed class RestoreResult
     {
@@ -27,17 +28,31 @@ namespace Mwm.Purchases
     {
         private readonly IPaymentProvider provider;
         private readonly IPurchaseFulfillment fulfillment;
-        private readonly Func<StoreTransaction, CancellationToken, Task<bool>> verify;
+        private readonly Func<StoreTransaction, CancellationToken, Task<PurchaseVerification>> verify;
+        private readonly CancellationToken lifetime;
+        private readonly PurchaseOutcome inconclusiveOutcome;
         private readonly Dictionary<string, StoreProduct> products;
         private readonly Dictionary<string, StoreProduct> skus;
         private readonly Dictionary<PurchaseIdentity, Task<PurchaseOutcome>> pending = new();
 
         public PurchaseService(IPaymentProvider provider, IPurchaseFulfillment fulfillment,
             IEnumerable<StoreProduct> products, Func<StoreTransaction, CancellationToken, Task<bool>> verify = null)
+            : this(provider, fulfillment, products, verify == null ? null : async (transaction, token) =>
+                await verify(transaction, token) ? PurchaseVerification.Verified : PurchaseVerification.Inconclusive,
+                CancellationToken.None)
+        {
+            inconclusiveOutcome = PurchaseOutcome.Failed;
+        }
+
+        public PurchaseService(IPaymentProvider provider, IPurchaseFulfillment fulfillment,
+            IEnumerable<StoreProduct> products, Func<StoreTransaction, CancellationToken, Task<PurchaseVerification>> verify,
+            CancellationToken lifetime)
         {
             this.provider = provider ?? throw new ArgumentNullException(nameof(provider));
             this.fulfillment = fulfillment ?? throw new ArgumentNullException(nameof(fulfillment));
             this.verify = verify;
+            this.lifetime = lifetime;
+            inconclusiveOutcome = PurchaseOutcome.Retryable;
             this.products = (products ?? throw new ArgumentNullException(nameof(products))).ToDictionary(p => p.Id);
             skus = this.products.Values.ToDictionary(p => p.Sku);
             if (string.IsNullOrWhiteSpace(provider.StoreId) || skus.Keys.Any(string.IsNullOrWhiteSpace) ||
@@ -52,6 +67,7 @@ namespace Mwm.Purchases
             string offerToken = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            lifetime.ThrowIfCancellationRequested();
             if (productId == null || !products.TryGetValue(productId, out StoreProduct product))
                 return PurchaseOutcome.UnknownProduct;
 
@@ -66,18 +82,20 @@ namespace Mwm.Purchases
         public async Task<RestoreResult> RestoreAsync(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            lifetime.ThrowIfCancellationRequested();
             long restoreRevision = Ownership.BeginRestore();
             var owned = new List<string>();
             var ownedSet = new HashSet<string>();
             var processed = new List<(StoreTransaction, PurchaseOutcome)>();
             var seen = new HashSet<string>();
+            var unresolved = new HashSet<string>();
             foreach (StoreTransaction transaction in await provider.GetPurchasesAsync(cancellationToken))
             {
                 if (transaction.Status == StorePurchaseStatus.Purchased &&
                     !string.IsNullOrEmpty(transaction.Token) && !seen.Add(transaction.Token))
                     continue;
 
-                PurchaseOutcome outcome = await FulfillCoreAsync(transaction, cancellationToken);
+                PurchaseOutcome outcome = await FulfillCoreAsync(transaction, cancellationToken, unresolved);
                 if (outcome == PurchaseOutcome.Owned)
                 {
                     string id = skus[transaction.Sku].Id;
@@ -90,8 +108,9 @@ namespace Mwm.Purchases
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
-            Ownership.CompleteRestore(restoreRevision, owned);
-            return new RestoreResult(owned, ResolveEntitlements(owned), processed);
+            lifetime.ThrowIfCancellationRequested();
+            var effectiveOwnership = Ownership.CompleteRestore(restoreRevision, owned, unresolved);
+            return new RestoreResult(effectiveOwnership, ResolveEntitlements(effectiveOwnership), processed);
         }
 
         /// <summary>Resolves entitlement IDs from verified or previously cached game product ownership.</summary>
@@ -121,14 +140,22 @@ namespace Mwm.Purchases
             if (result == PurchaseOutcome.Owned)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                lifetime.ThrowIfCancellationRequested();
                 Ownership.ConfirmPurchase(skus[transaction.Sku].Id);
             }
             return result;
         }
 
-        private async Task<PurchaseOutcome> FulfillCoreAsync(StoreTransaction transaction, CancellationToken cancellationToken)
+        private async Task<PurchaseOutcome> FulfillCoreAsync(StoreTransaction transaction, CancellationToken cancellationToken,
+            HashSet<string> unresolved = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            lifetime.ThrowIfCancellationRequested();
+            if (unresolved != null && (transaction.Status == StorePurchaseStatus.Pending ||
+                transaction.Status == StorePurchaseStatus.Failed) && transaction.Sku != null &&
+                skus.TryGetValue(transaction.Sku, out StoreProduct unresolvedProduct) &&
+                unresolvedProduct.Kind != ProductKind.Consumable)
+                unresolved.Add(unresolvedProduct.Id);
             switch (transaction.Status)
             {
                 case StorePurchaseStatus.Canceled: return PurchaseOutcome.Canceled;
@@ -139,8 +166,18 @@ namespace Mwm.Purchases
 
             if (transaction.Sku == null || !skus.TryGetValue(transaction.Sku, out StoreProduct product))
                 return PurchaseOutcome.UnknownProduct;
-            if (verify != null && !await verify(transaction, cancellationToken))
-                return PurchaseOutcome.Failed;
+            if (verify != null)
+            {
+                PurchaseVerification verification = await verify(transaction, cancellationToken);
+                if (verification == PurchaseVerification.Rejected)
+                    return PurchaseOutcome.Failed;
+                if (verification != PurchaseVerification.Verified)
+                {
+                    if (product.Kind != ProductKind.Consumable)
+                        unresolved?.Add(product.Id);
+                    return inconclusiveOutcome;
+                }
+            }
             if (product.Kind != ProductKind.Consumable)
                 return PurchaseOutcome.Owned;
             if (string.IsNullOrWhiteSpace(transaction.Token))
@@ -160,7 +197,14 @@ namespace Mwm.Purchases
             }
 
             if (started != null)
-                await GrantAndConsumeAsync(identity, product, started, cancellationToken);
+                _ = GrantAndConsumeAsync(identity, product, started, lifetime);
+            if (!cancellationToken.CanBeCanceled || operation.IsCompleted)
+                return await operation;
+
+            var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellationToken.Register(() => canceled.TrySetResult(true));
+            if (await Task.WhenAny(operation, canceled.Task) != operation)
+                cancellationToken.ThrowIfCancellationRequested();
             return await operation;
         }
 
@@ -169,6 +213,7 @@ namespace Mwm.Purchases
         {
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 GrantResult result = await fulfillment.GrantOnceAsync(identity, product, cancellationToken);
                 bool recorded = result == GrantResult.Applied || result == GrantResult.PreviouslyApplied;
                 bool consumed = recorded && await provider.ConsumeAsync(identity.Token, cancellationToken);
@@ -181,6 +226,7 @@ namespace Mwm.Purchases
             catch (Exception exception)
             {
                 completion.SetException(exception);
+                _ = completion.Task.Exception;
             }
             finally
             {

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.14] - 2026-12-06
+
+- Preserve cached ownership during inconclusive restore, separate caller cancellation from shared fulfillment, and block pointer input during Myket checkout in the debug sample. Move Build Version UI to MWM uGUI.
+
 ## [0.1.13] - 2026-12-05
 
 - Correct the StoreQueries script GUID so Unity imports it and the Debug Shop compiles.

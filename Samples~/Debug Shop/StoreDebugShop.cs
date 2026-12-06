@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mwm.Purchases;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -39,6 +38,7 @@ public sealed class StoreDebugShop : MonoBehaviour
     private Text updateStatusLabel;
     private bool updateAvailable;
     private Button connectButton;
+    private GameObject checkoutOverlay;
     private readonly List<(Button Button, bool CanPurchase)> productButtons = new();
     private Font font;
 
@@ -46,6 +46,8 @@ public sealed class StoreDebugShop : MonoBehaviour
     {
 #if STORE_MYKET
         store = "myket";
+#elif STORE_PLAY
+        store = "play";
 #endif
         CreateCanvas();
         Update();
@@ -116,18 +118,7 @@ public sealed class StoreDebugShop : MonoBehaviour
         scroll.content = content;
 
         CreateLabel(content, $"Store Debug Shop / {store}", 32).fontStyle = FontStyle.Bold;
-        if (TMP_Settings.instance && TMP_Settings.defaultFontAsset)
-        {
-            var version = CreateRect("Build Version", content).gameObject.AddComponent<TextMeshProUGUI>();
-            version.font = TMP_Settings.defaultFontAsset;
-            version.fontSize = 22;
-            version.raycastTarget = false;
-            version.gameObject.AddComponent<BuildVersionUI>();
-        }
-        else
-        {
-            CreateLabel(content, "v" + Application.version, 22);
-        }
+        CreateLabel(content, "v" + Application.version, 22);
         statusLabel = CreateLabel(content, status, 24);
         updateStatusLabel = CreateLabel(content, "", 20);
         updateButton = CreateButton(content, "Check for updates", () =>
@@ -277,6 +268,8 @@ public sealed class StoreDebugShop : MonoBehaviour
 
     private void InitializeProvider()
     {
+        if (store != "bazaar" && store != "myket")
+            throw new InvalidOperationException("The debug shop has no billing adapter configured for this storefront.");
         var catalog = StoreCatalog.Load();
         if (!catalog)
             throw new InvalidOperationException("Create the Store Catalog in Store Setup.");
@@ -291,7 +284,7 @@ public sealed class StoreDebugShop : MonoBehaviour
         provider = store == "bazaar"
             ? (IPaymentProvider)Activator.CreateInstance(type, key)
             : (IPaymentProvider)type.GetMethod("Create", new[] { typeof(string) }).Invoke(null, new object[] { key });
-        purchaseService = new PurchaseService(provider, new DeferredFulfillment(), products);
+        purchaseService = new PurchaseService(provider, new DeferredFulfillment(), products, null, lifetime.Token);
         entitlementSource.Bind(purchaseService);
         foreach (string id in catalog.EntitlementIds())
             entitlementLabels.Add(id, CreateLabel(entitlementList, "", 22));
@@ -361,7 +354,17 @@ public sealed class StoreDebugShop : MonoBehaviour
     private async Task Checkout(StoreProduct product)
     {
         var token = lifetime.Token;
-        PurchaseOutcome result = await purchaseService.PurchaseAsync(product.Id, cancellationToken: token);
+        PurchaseOutcome result;
+        try
+        {
+            if (store == "myket")
+                ShowCheckoutOverlay();
+            result = await purchaseService.PurchaseAsync(product.Id, cancellationToken: token);
+        }
+        finally
+        {
+            HideCheckoutOverlay();
+        }
         string checkoutStatus = $"Checkout result · {result}.";
         if (product.Kind == ProductKind.Consumable && result == PurchaseOutcome.Retryable)
         {
@@ -372,6 +375,41 @@ public sealed class StoreDebugShop : MonoBehaviour
         token.ThrowIfCancellationRequested();
         RebuildProducts();
         status = $"{checkoutStatus} {pricesStatus}";
+    }
+
+    private void ShowCheckoutOverlay()
+    {
+        checkoutOverlay = new GameObject("Myket Checkout", typeof(Canvas), typeof(GraphicRaycaster));
+        checkoutOverlay.transform.SetParent(transform, false);
+        var overlayCanvas = checkoutOverlay.GetComponent<Canvas>();
+        overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        overlayCanvas.sortingOrder = short.MaxValue;
+
+        var blocker = new GameObject("Raycast Blocker", typeof(RectTransform), typeof(Image));
+        blocker.transform.SetParent(checkoutOverlay.transform, false);
+        var background = blocker.GetComponent<Image>();
+        background.color = new Color(0f, 0f, 0f, 0.65f);
+        background.raycastTarget = true;
+        background.rectTransform.anchorMin = Vector2.zero;
+        background.rectTransform.anchorMax = Vector2.one;
+        background.rectTransform.offsetMin = Vector2.zero;
+        background.rectTransform.offsetMax = Vector2.zero;
+
+        var label = CreateLabel(background.rectTransform, "Waiting for Myket…", 24);
+        label.alignment = TextAnchor.MiddleCenter;
+        label.rectTransform.anchorMin = Vector2.zero;
+        label.rectTransform.anchorMax = Vector2.one;
+        label.rectTransform.offsetMin = Vector2.zero;
+        label.rectTransform.offsetMax = Vector2.zero;
+    }
+
+    private void HideCheckoutOverlay()
+    {
+        if (!checkoutOverlay)
+            return;
+        checkoutOverlay.SetActive(false);
+        Destroy(checkoutOverlay);
+        checkoutOverlay = null;
     }
 
     private sealed class DeferredFulfillment : IPurchaseFulfillment
@@ -440,6 +478,7 @@ public sealed class StoreDebugShop : MonoBehaviour
 
     private void OnDestroy()
     {
+        HideCheckoutOverlay();
         lifetime.Cancel();
         if (entitlementSource)
             entitlementSource.Changed -= RefreshEntitlements;

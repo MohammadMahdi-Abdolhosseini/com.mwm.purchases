@@ -4,6 +4,8 @@ Install `package.json` through Unity Package Manager. This Unity 6 package provi
 
 Connect the selected `IPaymentProvider`, supply a catalog of game product IDs mapped to that store's SKUs, and construct `PurchaseService` with the game's `IPurchaseFulfillment`. Use `PurchaseAsync` from the paywall and `RestoreAsync` during account recovery. Disconnect the provider when its owner shuts down. A game that validates receipts on a server can pass its verifier to the constructor. The adapters preserve the store's original signed text and signature in `Receipt` and `ReceiptSignature`.
 
+The constructor that takes `PurchaseVerification` also takes the owning game's lifetime token. Return `Inconclusive` when the service should preserve cached ownership during restore and retry later. Return `Rejected` only for an authoritative rejection. The original Boolean verifier still returns a failed checkout when false and preserves cached ownership during an inconclusive restore. Caller cancellation ends that caller's wait. Shared fulfillment uses the owner token so another checkout observer can still receive the result.
+
 The game must atomically persist the reward and its purchase identity in `GrantOnceAsync`. A restoration or retry may deliver the same purchase after a process restart. Return `PreviouslyApplied` when the reward is already committed so the service can finish consumption. Treat a failed save as `RetryableFailure`. Keep quantity and reward decisions in the game. Permanent and subscription products are surfaced as ownership and are never consumed.
 
 Use `RialPrice.TryParse(storePrice.DisplayPrice, out long rials)` for whole store prices in Iranian rials or tomans. An unlabeled amount is treated as rials. Use `RialPrice.FormatRial(rials)` or `RialPrice.FormatToman(rials)` for grouped display amounts. Toman display truncates any rial remainder.
@@ -37,7 +39,9 @@ Run `dotnet run --project Tests~/Purchases.Tests.csproj` with the .NET 10 SDK fr
 
 ## Store Setup and debug shop
 
-The debug shop shows the app version (for example, `v1.2.3`). It uses the included **Build Version UI** component with TextMeshPro when TMP Essential Resources are installed. To use the component in another scene, add it to a TextMeshPro UI label. The **Check for updates** button displays the store's status and opens the store when a newer version is available.
+The debug shop uses uGUI and shows the app version. Install `com.unity.ugui` in the game before importing the sample. Myket checkout blocks underlying pointer input until checkout resolves or the shop is destroyed. **Check for updates** displays the store's status and opens the store when a newer version is available.
+
+The existing TextMeshPro **Build Version UI** component moved to `com.mwm.ui.ugui` with its script GUID preserved. Upgrade both packages together for scenes or prefabs using this component. Reimport the Store Debug Shop if it is already installed.
 
 Install MWM Android Store Builds for the combined setup window and install the store adapters you use. Open **Tools > MWM > Store Setup**, create the catalog, and enter each store's billing public key. In **Products**, use **Add SKU** to map a game product ID to one or both stores. Keep the game catalog in `Assets/Resources/MwmStoreCatalog.asset`. Game code can load it with `StoreCatalog.Load()` in the `Mwm.Purchases.Unity` assembly.
 

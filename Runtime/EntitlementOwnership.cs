@@ -84,30 +84,36 @@ namespace Mwm.Purchases
                 return ++revision;
         }
 
-        internal void CompleteRestore(long restoreRevision, IEnumerable<string> productIds)
+        internal List<string> CompleteRestore(long restoreRevision, IEnumerable<string> productIds,
+            HashSet<string> unresolved)
         {
             bool changed;
+            List<string> snapshot;
             lock (gate)
             {
                 if (restoreRevision <= lastRestore)
-                    return;
+                    return owned.Keys.ToList();
 
                 var restored = productIds.ToDictionary(id => id, _ => restoreRevision, StringComparer.Ordinal);
                 foreach (var item in owned)
                 {
                     if (item.Value > restoreRevision)
                         restored[item.Key] = item.Value;
+                    else if (unresolved.Contains(item.Key))
+                        restored.TryAdd(item.Key, restoreRevision);
                 }
 
                 changed = lastRestore == 0 || restored.Count != owned.Count ||
                     restored.Keys.Any(id => !owned.ContainsKey(id));
                 lastRestore = restoreRevision;
                 owned = restored;
+                snapshot = restored.Keys.ToList();
                 if (changed)
                     RebuildEntitlements();
             }
             if (changed)
                 Changed?.Invoke();
+            return snapshot;
         }
 
         internal void ConfirmPurchase(string productId)
